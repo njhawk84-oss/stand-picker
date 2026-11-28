@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Stand Picker">
 <meta name="theme-color" content="#1b2318">
-<title>Stand Picker</title>
+<title>Glen Hope Stand Picker</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -117,7 +117,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <header class="top">
-  <div class="grow"><div class="ttl" id="pname">Stand Picker</div><div class="sub" id="psub">Best spot on the property, every day</div></div>
+  <div class="grow"><div class="ttl" id="pname">Glen Hope Property</div><div class="sub" id="psub">Best stand today</div></div>
   <button class="ib" id="btnRefresh" aria-label="Refresh forecast"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
   <button class="ib" id="btnMenu" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
 </header>
@@ -133,6 +133,7 @@ summary{cursor:pointer;font-weight:600}
   <div class="rtools">
     <div class="seg" id="perSeg"><button data-p="am" class="on">Morning</button><button data-p="pm">Evening</button></div>
     <div class="seg" id="layerSeg"><button data-l="sat" class="on">Satellite</button><button data-l="topo">Topo</button></div>
+    <div class="seg"><button id="btnParcels" class="on" aria-pressed="true">Property lines</button></div>
     <div class="windchip" id="windchip">—</div>
     <button class="ib" id="btnLocate" aria-label="Show where I am"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </div>
@@ -203,8 +204,10 @@ function phase(ds){const d=pd(ds),m=d.getMonth()+1,day=d.getDate(),md=m*100+day;
  return{...PHASES[i],i,inRifle,opener:ds===r.open,pressure}}
 
 /* ---------- state ---------- */
-let S=LS.get('state',null)||{prop:null,spots:[],areas:[],marks:{},sits:{},notes:{},days:{}};
-['spots','areas'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});
+const HOME={name:'Glen Hope Property',lat:40.8105,lng:-78.4925,zoom:15};
+let S=LS.get('state',null)||{prop:{...HOME},spots:[],areas:[],lines:[],marks:{},sits:{},notes:{},days:{}};
+if(!S.prop)S.prop={...HOME};
+['spots','areas','lines'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});
 const save=()=>LS.set('state',S);
 let WX=LS.get('wx',null),H={},sel=today(),per=new Date().getHours()>=11?'pm':'am',mode=null,draft=[],EV={};
 
@@ -315,13 +318,22 @@ function computeAll(){EV={};const t=today();if(!WX)return;
 /* ---------- map ---------- */
 let map,layers={},grp={};
 function initMap(){
- map=L.map('map',{zoomControl:false,maxZoom:20,tap:true}).setView(S.prop?[S.prop.lat,S.prop.lng]:[40.9,-77.8],S.prop?S.prop.zoom||16:7);
+ map=L.map('map',{zoomControl:false,maxZoom:20,tap:true}).setView(S.prop?[S.prop.lat,S.prop.lng]:[40.807,-78.497],S.prop?S.prop.zoom||16:15);
  L.control.zoom({position:'bottomright'}).addTo(map);L.control.scale({imperial:true,metric:false,position:'bottomleft'}).addTo(map);
  layers.sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:20,attribution:'Imagery © Esri'}),
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:20,opacity:.8})]);
  layers.topo=L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:20,attribution:'USGS The National Map'});
  layers.sat.addTo(map);
- ['bound','cones','areas','spots','marks','me','draft'].forEach(k=>grp[k]=L.layerGroup().addTo(map));
+ const PB='https://services.pasda.psu.edu/server/rest/services/PA_Parcels/MapServer/export';
+ const DYN='&dynamicLayers='+encodeURIComponent(JSON.stringify([{id:1,source:{type:'mapLayer',mapLayerId:1},drawingInfo:{renderer:{type:'simple',symbol:{type:'esriSFS',style:'esriSFSNull',outline:{type:'esriSLS',style:'esriSLSSolid',color:[255,96,60,255],width:1.6}}}}}]));
+ let useDyn=true;
+ const Parcels=L.TileLayer.extend({getTileUrl(c){const sz=this.getTileSize(),nw=c.scaleBy(sz),se=nw.add(sz),m=this._map,a=L.CRS.EPSG3857.project(m.unproject(nw,c.z)),b=L.CRS.EPSG3857.project(m.unproject(se,c.z));
+  return PB+'?bbox='+[a.x,b.y,b.x,a.y].map(v=>v.toFixed(2)).join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&format=png32&transparent=true&f=image&layers=show:1'+(useDyn?DYN:'')}});
+ layers.parcels=new Parcels('',{minZoom:13,maxZoom:20,opacity:.95,zIndex:5,attribution:'Parcels: PASDA'});
+ let perr=0;layers.parcels.on('tileerror',()=>{perr++;if(useDyn&&perr>3){useDyn=false;layers.parcels.redraw()}});
+ if(LS.get('parcels',true))layers.parcels.addTo(map);else{$('#btnParcels').classList.remove('on');$('#btnParcels').setAttribute('aria-pressed','false')}
+ map.on('zoomend',()=>{if(map.hasLayer(layers.parcels)&&map.getZoom()<13)toast('Zoom in to see property lines')});
+ ['bound','lines','cones','areas','spots','marks','me','draft'].forEach(k=>grp[k]=L.layerGroup().addTo(map));
  map.on('click',onMapClick);
  map.on('moveend',()=>{if(S.prop&&!mode){S.prop.zoom=map.getZoom()}});
 }
@@ -332,7 +344,7 @@ function onMapClick(e){const ll={lat:e.latlng.lat,lng:e.latlng.lng};
  else if(mode==='boundary'){draft.push([ll.lat,ll.lng]);drawDraft()}
  else if(mode==='setprop'){}
 }
-function drawDraft(){grp.draft.clearLayers();if(draft.length)L.polyline(draft.concat(draft.length>2?[draft[0]]:[]),{color:'#ff6b1a',dashArray:'6 6',weight:3}).addTo(grp.draft);draft.forEach(p=>L.circleMarker(p,{radius:5,color:'#ff6b1a',fillOpacity:1}).addTo(grp.draft));$('#modetxt').textContent=`Tap the corners of your property (${draft.length} so far)`;const u=$('#modeUndo');if(u)u.disabled=!draft.length}
+function drawDraft(){grp.draft.clearLayers();if(draft.length)L.polyline(draft.concat(draft.length>2?[draft[0]]:[]),{color:'#ffe23a',dashArray:'6 6',weight:3}).addTo(grp.draft);draft.forEach(p=>L.circleMarker(p,{radius:5,color:'#ffe23a',fillOpacity:1}).addTo(grp.draft));$('#modetxt').textContent=`Tap the corners of your property (${draft.length} so far)`;const u=$('#modeUndo');if(u)u.disabled=!draft.length}
 function setMode(m){mode=m;document.querySelectorAll('#tools .ib').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
  const txt={stand:'Tap the map where the stand is',area:'Tap the middle of a bedding area, food source, sanctuary or water',mark:`Tap to drop a mark for ${niceDate(sel,true)}`,boundary:'Tap the corners of your property'};
  $('#modebar').classList.toggle('hidden',!m);$('#modetxt').textContent=txt[m]||'';$('#modeDone').textContent=m==='boundary'?'Finish':'Cancel';
@@ -342,12 +354,14 @@ $('#modeUndo').onclick=e=>{e.stopPropagation();if(!draft.length){toast('Nothing 
 $('#modeClear').onclick=e=>{e.stopPropagation();draft=[];drawDraft();toast('Boundary cleared — tap the first corner')};
 $('#modeDone').onclick=()=>{if(mode==='boundary'){if(draft.length>=3){S.prop.boundary=draft;save();toast('Boundary saved')}else if(!draft.length&&S.prop.boundary){delete S.prop.boundary;save();toast('Boundary removed')}else if(draft.length)toast('Need at least 3 corners — boundary not changed')}setMode(null);drawMap()};
 document.querySelectorAll('#tools .ib').forEach(b=>b.onclick=()=>{if(!S.prop){openSetup();return}setMode(mode===b.dataset.mode?null:b.dataset.mode)});
-$('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;Object.values(layers).forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
+$('#btnParcels').onclick=()=>{const on=!map.hasLayer(layers.parcels);on?layers.parcels.addTo(map):map.removeLayer(layers.parcels);LS.set('parcels',on);$('#btnParcels').classList.toggle('on',on);$('#btnParcels').setAttribute('aria-pressed',on);if(on&&map.getZoom()<13)toast('Zoom in to see property lines')};
+$('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;[layers.sat,layers.topo].forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
 $('#perSeg').onclick=e=>{const p=e.target.dataset.p;if(!p)return;per=p;document.querySelectorAll('#perSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));drawMap()};
 $('#btnLocate').onclick=()=>{if(!navigator.geolocation){toast('Location not available here');return}navigator.geolocation.getCurrentPosition(p=>{grp.me.clearLayers();const ll=[p.coords.latitude,p.coords.longitude];L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#4aa8ff',fillOpacity:1}).addTo(grp.me);L.circle(ll,{radius:p.coords.accuracy,color:'#4aa8ff',weight:1,fillOpacity:.1}).addTo(grp.me);map.setView(ll,Math.max(map.getZoom(),17))},()=>toast('Could not get your location'),{enableHighAccuracy:true,timeout:10000})};
 
 function drawMap(){if(!map)return;Object.values(grp).forEach(g=>g!==grp.me&&g!==grp.draft&&g.clearLayers());
- if(S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ff6b1a',weight:3,dashArray:'8 6',fill:false}).addTo(grp.bound);
+ if(S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ffe23a',weight:3.5,fill:false,interactive:false}).addTo(grp.bound);
+ (S.lines||[]).forEach(ln=>{const pl=L.polyline(ln.pts,{color:'#38e1f0',weight:3,opacity:.9}).addTo(grp.lines);pl.bindTooltip(esc(ln.name||'Line'),{sticky:true});pl.on('click',()=>{if(mode)return;openSheet(`<h2>${esc(ln.name||'Line')}</h2><p class="note">An imported line (trail, creek, drag route…). It shows on the map but doesn't change scores.</p><div class="row" style="margin-top:14px"><button class="btn ghost" id="lnC">Close</button><span style="flex:1"></span><button class="btn danger" id="lnD">Delete line</button></div>`,()=>{$('#lnC').onclick=closeSheet;$('#lnD').onclick=()=>confirmBox('Delete this line?',()=>{S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh()})})})});
  const ev=EV[sel];
  S.areas.forEach(a=>{const t=ATYPES[a.atype];const m=L.marker([a.lat,a.lng],{draggable:true,icon:L.divIcon({className:'',html:`<span class="area" style="background:${t.c}">${esc(t.l+' '+(a.name||t.n.split(' ')[0]))}</span>`,iconAnchor:[14,12]})}).addTo(grp.areas);
   m.on('click',()=>editArea(a.id));m.on('dragend',e=>{const p=e.target.getLatLng();a.lat=p.lat;a.lng=p.lng;save();refresh()})});
@@ -407,32 +421,29 @@ function editMark(id,isNew){const L0=S.marks[sel]||[];const m=L0.find(x=>x.id===
 function confirmBox(q,yes){openSheet(`<h2>${q}</h2><p class="note">This can't be undone.</p><div class="row" style="margin-top:14px"><button class="btn danger" id="cY">Delete</button><button class="btn ghost" id="cN">Keep</button></div>`,()=>{$('#cY').onclick=()=>{closeSheet();yes()};$('#cN').onclick=closeSheet})}
 
 /* ---------- setup ---------- */
-function openSetup(){openSheet(`<h2>${S.prop?'Property settings':'Find your property'}</h2>
- <label class="f" for="sName">Property name</label><input type="text" id="sName" value="${esc(S.prop?.name||'')}" placeholder="e.g. Dad's 80 acres">
- <label class="f" for="sQ">Search a town, or paste coordinates (like 40.6123, -79.9876)</label>
- <div class="row"><input type="search" id="sQ" style="flex:1" placeholder="Town name or lat, long"><button class="btn" id="sGo">Search</button></div>
- <div class="results" id="sRes"></div>
- <p class="note">After the map moves there, zoom in until the property fills the screen, then press the button below. Next, draw the boundary and add your stands.</p>
- <div class="row" style="margin-top:12px"><button class="btn" id="sSet">Use the middle of the map as my property</button>${S.prop?'<button class="btn ghost" id="sCancel">Close</button>':''}</div>`,()=>{
-  const go=async()=>{const q=$('#sQ').value.trim();const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-   if(m){map.setView([+m[1],+m[2]],17);toast('Moved to those coordinates');return}
-   try{const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name='+encodeURIComponent(q.split(',')[0]));const j=await r.json();
-    $('#sRes').innerHTML=(j.results||[]).map((x,i)=>`<button data-i="${i}">${esc(x.name)}, ${esc(x.admin1||'')} ${esc(x.country_code||'')}</button>`).join('')||'<p class="note">No match — try just the town name.</p>';
-    $('#sRes').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=j.results[+b.dataset.i];map.setView([x.latitude,x.longitude],14);toast('Now zoom in to your property')}}
-   catch(e){toast('Search failed — try coordinates')}};
-  $('#sGo').onclick=go;$('#sQ').onkeydown=e=>{if(e.key==='Enter')go()};
-  $('#sSet').onclick=async()=>{const c=map.getCenter();S.prop={...(S.prop||{}),name:$('#sName').value.trim()||'My property',lat:+c.lat.toFixed(5),lng:+c.lng.toFixed(5),zoom:map.getZoom()};save();closeSheet();await loadWx(true);refresh();
-   if(!S.prop.boundary)openSheet(`<h2>Property set</h2><p>Next steps:</p><ol><li>Press <b>Boundary</b> on the map, tap each corner of your land, then press <b>Finish</b>.</li><li>Press <b>+ Deer area</b> and tap your bedding areas and food sources.</li><li>Press <b>+ Stand</b> and tap each stand or spot you hunt. Pick what kind of spot it is.</li></ol><button class="btn" id="ok1">Got it</button>`,()=>$('#ok1').onclick=closeSheet)};
-  if($('#sCancel'))$('#sCancel').onclick=closeSheet})}
+function openSetup(){openSheet(`<h2>Property settings</h2>
+ <p class="note">This app is set up for your property just north of Glen Hope, Clearfield County.</p>
+ <label class="f" for="sName">Property name</label><input type="text" id="sName" value="${esc(S.prop?.name||HOME.name)}">
+ <div style="display:grid;gap:8px;margin-top:14px">
+ <button class="btn" id="sOnx">Import boundary and stands from onX</button>
+ <button class="btn ghost" id="sHome">Show the whole property on the map</button>
+ <button class="btn ghost" id="sSet">Weather point: use the middle of the map</button>
+ <button class="btn ghost" id="sSave">Save and close</button></div>
+ <p class="note" style="margin-top:10px">The weather point is where the forecast is pulled from. It moves to the middle of your boundary automatically when you import it.</p>`,()=>{
+  const nm=()=>{S.prop.name=$('#sName').value.trim()||HOME.name;save()};
+  $('#sOnx').onclick=()=>{nm();onxHelp()};
+  $('#sHome').onclick=()=>{nm();closeSheet();const b=S.prop.boundary;b&&b.length>2?map.fitBounds(b,{padding:[30,30]}):map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||15)};
+  $('#sSet').onclick=async()=>{nm();const c=map.getCenter();S.prop.lat=+c.lat.toFixed(5);S.prop.lng=+c.lng.toFixed(5);save();closeSheet();await loadWx(true);refresh()};
+  $('#sSave').onclick=()=>{nm();closeSheet();refresh()}})}
 
 function openMenu(){openSheet(`<h2>Menu</h2><div style="display:grid;gap:8px">
  <button class="btn ghost" id="m1">Property settings</button><button class="btn ghost" id="m2">How it picks spots</button>
- <button class="btn ghost" id="m3">Back up my data</button><button class="btn ghost" id="m4">Restore from backup</button>
+ <button class="btn ghost" id="m6">Import from onX (GPX or KML file)</button><button class="btn ghost" id="m3">Back up my data</button><button class="btn ghost" id="m4">Restore from backup</button>
  <button class="btn ghost" id="m5">Close</button></div><p class="note" style="margin-top:12px">Everything is saved on this device. Back up now and then so a cleared browser doesn't lose your stands and history.</p>`,()=>{
- $('#m1').onclick=openSetup;$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
+ $('#m1').onclick=openSetup;$('#m6').onclick=onxHelp;$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
  $('#m3').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stand-picker-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup downloaded')};
  $('#m4').onclick=()=>$('#importFile').click()})}
-$('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
+$('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;S.lines=S.lines||[];['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
 function openHow(){openSheet(`<div class="howto"><h2>How it picks spots</h2>
  <p>Each morning the app pulls the hourly forecast for your property and scores every stand twice: the first 3 hours after daylight, and the last 3 hours before dark. Here's what goes into it, heaviest first:</p>
  <ol>
@@ -448,6 +459,58 @@ function openHow(){openSheet(`<div class="howto"><h2>How it picks spots</h2>
  <button class="btn" id="hOk">Close</button></div>`,()=>$('#hOk').onclick=closeSheet)}
 $('#btnMenu').onclick=openMenu;
 $('#btnRefresh').onclick=async()=>{await loadWx(true);refresh()};
+
+/* ---------- import from onX (GPX / KML) ---------- */
+$('#onxFile')||document.body.insertAdjacentHTML('beforeend','<input type="file" id="onxFile" accept=".gpx,.kml,application/gpx+xml,application/vnd.google-earth.kml+xml,application/xml,text/xml" class="hidden">');
+function onxHelp(){openSheet(`<div class="howto"><h2>Import from onX</h2>
+ <p><b>First, save your onX pins and boundary as a file (on your iPhone):</b></p>
+ <ol><li>Open <b>onX Hunt</b>.</li><li>Tap <b>My Content</b> at the bottom.</li><li>Tap <b>Select</b> at the top.</li><li>Tap the box next to your boundary, every stand, and anything else you want. (Tap <b>Select All</b> if you see it.)</li><li>On the row of buttons at the bottom, swipe left and tap <b>Export</b>.</li><li>Tap <b>Save to Files</b>, then tap <b>Save</b>.</li></ol>
+ <p><b>Then bring it in here:</b></p>
+ <ol><li>Tap the orange <b>Choose file</b> button below.</li><li>Tap <b>Browse</b> (or <b>Recents</b>) and tap the file you just saved.</li><li>Check the list and tap <b>Import</b>.</li></ol>
+ <div class="row" style="margin-top:14px"><button class="btn" id="oPick">Choose file</button><button class="btn ghost" id="oC">Cancel</button></div></div>`,()=>{$('#oPick').onclick=()=>$('#onxFile').click();$('#oC').onclick=closeSheet})}
+const guessKind=(n,sym)=>{const t=(n+' '+sym).toLowerCase();if(/stand|tower|shack|blind|ladder|tree ?stand|box|seat|hang/.test(t))return 'stand';if(/bed/.test(t))return 'bedding';if(/sanctuary/.test(t))return 'sanctuary';if(/food|plot|oak|acorn|corn|feed|apple|clover|bean/.test(t))return 'food';if(/water|creek|pond|spring|seep|drink/.test(t))return 'water';if(/bulldozer|dozer|gate|park|truck|camp|cabin|house|rub|scrape|track|sign|turkey|buck|doe|deer|camera|\bcam\b|shed|blood|hit|kill|^waypoint|^\d/.test(t))return 'skip';return n.trim()?'stand':'skip'};
+const guessType=n=>{const t=n.toLowerCase();return /saddle/.test(t)?'saddle':/bench/.test(t)?'bench':/funnel|pinch/.test(t)?'funnel':/creek|crossing|ditch/.test(t)?'creek':/top|ridge|point|knob|knoll/.test(t)?'ridgepoint':/power ?line|field|clearing|cut|meadow/.test(t)?'field':/plot|oak|food|corn|apple/.test(t)?'food':/thick|laurel|swamp|cutover|clear ?cut/.test(t)?'thick':/bed/.test(t)?'bedding':/trail|road/.test(t)?'trail':'other'};
+function ringArea(pts){let a=0;for(let i=0;i<pts.length;i++){const[p1,q1]=pts[i],[p2,q2]=pts[(i+1)%pts.length];a+=(q1*Math.cos(rad(p1)))*p2-(q2*Math.cos(rad(p2)))*p1}return Math.abs(a/2)}
+function parseGeo(text){const x=new DOMParser().parseFromString(text,'application/xml');if(x.querySelector('parsererror'))throw new Error('bad file');
+ const tx=(el,sel)=>{const n=el.getElementsByTagName(sel)[0];return n?n.textContent.trim():''};const pts=[],shapes=[];
+ for(const w of x.getElementsByTagName('wpt'))pts.push({name:tx(w,'name')||'Waypoint',sym:tx(w,'sym')+' '+tx(w,'type'),lat:+w.getAttribute('lat'),lng:+w.getAttribute('lon')});
+ for(const t of [...x.getElementsByTagName('trk'),...x.getElementsByTagName('rte')]){const c=[...t.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]);if(c.length>1)shapes.push({name:tx(t,'name')||'Line',pts:c,poly:false})}
+ for(const pm of x.getElementsByTagName('Placemark')){const name=tx(pm,'name')||'Placemark',sym=tx(pm,'styleUrl');
+  const parse=s=>s.trim().split(/\s+/).map(c=>c.split(',').map(Number)).filter(c=>c.length>=2&&!isNaN(c[0])).map(c=>[c[1],c[0]]);
+  for(const p of pm.getElementsByTagName('Point')){const c=parse(tx(p,'coordinates'));if(c[0])pts.push({name,sym,lat:c[0][0],lng:c[0][1]})}
+  for(const p of pm.getElementsByTagName('Polygon')){const ob=p.getElementsByTagName('outerBoundaryIs')[0]||p;const c=parse(tx(ob,'coordinates'));if(c.length>2)shapes.push({name,pts:c,poly:true})}
+  for(const l of pm.getElementsByTagName('LineString')){const c=parse(tx(l,'coordinates'));if(c.length>1)shapes.push({name,pts:c,poly:false})}}
+ shapes.forEach(s=>{const a=s.pts[0],b=s.pts[s.pts.length-1];s.closed=s.poly||(s.pts.length>3&&dist({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})<60);s.area=s.closed?ringArea(s.pts):0});
+ return{pts:pts.filter(p=>isFinite(p.lat)&&isFinite(p.lng)),shapes}}
+const thin=(pts,max=600)=>{if(pts.length<=max)return pts;const k=Math.ceil(pts.length/max);return pts.filter((_,i)=>i%k===0)};
+$('#onxFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let g;try{g=parseGeo(await f.text())}catch(x){toast('That file could not be read — export it from onX as GPX or KML');return}
+ if(!g.pts.length&&!g.shapes.length){toast('No pins or shapes found in that file');return}
+ const closed=g.shapes.filter(s=>s.closed).sort((a,b)=>b.area-a.area);const bIdx=closed.length?g.shapes.indexOf(closed[0]):-1;
+ const opts=[['stand','Stand'],['bedding','Bedding area'],['food','Food'],['water','Water'],['sanctuary','Sanctuary'],['skip','Skip']];
+ openSheet(`<h2>Found ${g.pts.length} pin${g.pts.length===1?'':'s'} and ${g.shapes.length} shape${g.shapes.length===1?'':'s'}</h2>
+ <p class="note">Check what each pin is. Named pins default to Stand; trail cams, sign, gates and the like default to Skip. Change any that are wrong.</p>
+ <table><tbody>${g.pts.map((p,i)=>`<tr><td>${esc(p.name)}</td><td style="width:46%"><select data-i="${i}" aria-label="What is ${esc(p.name)}">${opts.map(([v,l])=>`<option value="${v}" ${guessKind(p.name,p.sym)===v?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
+ ${g.shapes.length?`<label class="f" for="oB">Which shape is your property boundary?</label><select id="oB"><option value="-1">None — keep my current boundary</option>${g.shapes.map((s,i)=>`<option value="${i}" ${i===bIdx?'selected':''}>${esc(s.name)}${s.closed?' (closed shape)':' (line)'}</option>`).join('')}</select><p class="note">Other lines (trails, creeks) are shown on the map in light blue.</p>`:''}
+ <label class="f" for="oM">What should happen to what's already on this map?</label><select id="oM"><option value="add">Keep it and add these</option><option value="replace" ${S.spots.length+S.areas.length?'':'selected'}>Replace my stands, areas and lines with these</option></select>
+ <div class="row" style="margin-top:16px"><button class="btn" id="oGo">Import</button><button class="btn ghost" id="oX">Cancel</button></div>`,()=>{
+  $('#oX').onclick=closeSheet;
+  $('#oGo').onclick=async()=>{const repl=$('#oM').value==='replace';if(repl){S.spots=[];S.areas=[];S.lines=[]}S.lines=S.lines||[];
+   let ns=0,na=0;document.querySelectorAll('#sheetIn select[data-i]').forEach(sel=>{const p=g.pts[+sel.dataset.i],k=sel.value;if(k==='skip')return;
+    if(k==='stand'){S.spots.push({id:uid(),name:p.name,type:guessType(p.name),lat:p.lat,lng:p.lng,deerFrom:null,notes:'Imported from onX',terr:null});ns++}
+    else{S.areas.push({id:uid(),atype:k,name:p.name,lat:p.lat,lng:p.lng});na++}});
+   const bi=$('#oB')?+$('#oB').value:-1;
+   g.shapes.forEach((sh,i)=>{if(i===bi)return;S.lines.push({id:uid(),name:sh.name,pts:thin(sh.pts)})});
+   let center=null;
+   if(bi>=0){const b=thin(g.shapes[bi].pts);const ring=dist({lat:b[0][0],lng:b[0][1]},{lat:b[b.length-1][0],lng:b[b.length-1][1]})<60?b.slice(0,-1):b;
+    const lat=ring.reduce((a,p)=>a+p[0],0)/ring.length,lng=ring.reduce((a,p)=>a+p[1],0)/ring.length;center={lat,lng};
+    S.prop={...(S.prop||{name:'Glen Hope property'}),boundary:ring,lat:+lat.toFixed(5),lng:+lng.toFixed(5)}}
+   else if(!S.prop&&(S.spots.length||S.areas.length)){const all=[...S.spots,...S.areas];center={lat:all.reduce((a,p)=>a+p.lat,0)/all.length,lng:all.reduce((a,p)=>a+p.lng,0)/all.length};S.prop={name:'Glen Hope property',lat:+center.lat.toFixed(5),lng:+center.lng.toFixed(5)}}
+   save();closeSheet();
+   const fitPts=[...(S.prop?.boundary||[]),...S.spots.map(s=>[s.lat,s.lng])];if(fitPts.length)map.fitBounds(fitPts,{padding:[30,30],maxZoom:17});
+   if(S.prop)S.prop.zoom=map.getZoom();save();
+   S.spots.filter(s=>!s.terr).forEach(fetchTerrain);await loadWx(true);refresh();
+   openSheet(`<h2>Imported</h2><p>Added ${ns} stand${ns===1?'':'s'} and ${na} deer area${na===1?'':'s'}${bi>=0?', plus your boundary':''}.</p>
+   <p><b>One more thing, so the picks are smart:</b></p><ol><li>Tap a stand pin on the map.</li><li>Under <b>What kind of spot is it?</b>, pick the closest match (saddle, ridge point, field edge…).</li><li>Under <b>Deer usually come from…</b>, tap the direction deer walk in from.</li><li>Tap <b>Save</b>. Do this for each stand.</li></ol><button class="btn" id="iOk">Got it</button>`,()=>$('#iOk').onclick=closeSheet)}})};
 
 /* ---------- strip + panel ---------- */
 function niceDate(ds,short){const d=pd(ds);return d.toLocaleDateString([], short?{weekday:'short',month:'short',day:'numeric'}:{weekday:'long',month:'long',day:'numeric'})}
@@ -480,7 +543,7 @@ function drawPanel(){const P=$('#panel');const t=today();
    ${m?`<div class="cell"><div class="k">Moon</div><div class="v">${moonSvg(m.phase,18)} ${Math.round(m.frac*100)}%</div><div class="s">${esc(m.name)} · overhead ${fmtT(m.over)} · underfoot ${fmtT(m.under)}</div></div>`:''}</div>`;
   if(S.spots.length){const rows=[...ev.spots].sort((a,b)=>b[per].odds-a[per].odds);
    h+=`<h3>All stands, ranked for the ${per==='am'?'morning':'evening'}</h3><table class="stack"><thead><tr><th>Stand</th><th class="num">Morning</th><th class="num">Evening</th><th>Biggest reason</th></tr></thead><tbody>${rows.map(x=>{const r=x[per];const top=r.reasons[0];return `<tr><td><a href="#" data-sp="${x.sp.id}" style="color:var(--ink);font-weight:600">${esc(x.sp.name)}</a>${r.bad?'<div class="warn">Bad wind</div>':''}</td><td class="num"><span class="pill" style="background:${col(x.am.odds)}">${x.am.odds}</span></td><td class="num"><span class="pill" style="background:${col(x.pm.odds)}">${x.pm.odds}</span></td><td>${esc(top?top[1]:'')}</td></tr>`}).join('')}</tbody></table>`}
-  else h+=`<div class="empty" style="margin-top:16px"><b>Add your stands to get daily picks.</b><ol><li>Press <b>+ Stand</b> at the top-left of the map.</li><li>Tap the map exactly where the stand is.</li><li>Pick what kind of spot it is (saddle, bench, food edge…) and press <b>Save</b>.</li><li>Do the same with <b>+ Deer area</b> for bedding and food so wind can be judged.</li></ol></div>`;
+  else h+=`<div class="empty" style="margin-top:16px"><b>Add your stands to get daily picks.</b> Easiest way: open the menu (the three lines at the top right) and tap <b>Import from onX</b>. Or add them by hand:<ol><li>Press <b>+ Stand</b> at the top-left of the map.</li><li>Tap the map exactly where the stand is.</li><li>Pick what kind of spot it is (saddle, bench, food edge…) and press <b>Save</b>.</li><li>Do the same with <b>+ Deer area</b> for bedding and food so wind can be judged.</li></ol></div>`;
   h+=`<h3>Why the ${per==='am'?'morning':'evening'} rates ${ev[per].score}</h3>${factorList(ev[per].factors)}`}
  else if(sn){h+=`<div class="heroes">${[['am','Best morning sit'],['pm','Best evening sit']].map(([pk,l])=>{const b=pk==='am'?sn.bestAm:sn.bestPm;return `<div class="hero"><div class="big" style="background:${col(b?b.odds:sn[pk])}">${b?b.odds:sn[pk]}</div><div class="lab">${l}</div><div class="nm">${esc(b?b.name:'—')}</div><div class="why">${pk==='am'?`${cmp(sn.wx.amD)} ${sn.wx.amW} mph, ${sn.wx.amT}°F`:`${cmp(sn.wx.pmD)} ${sn.wx.pmW} mph, ${sn.wx.pmT}°F`}</div></div>`}).join('')}</div>
   <p class="note" style="margin-top:10px">Saved summary from ${esc(new Date(sn.saved).toLocaleDateString())}${sn.moon?` · ${esc(sn.moon.name)} ${Math.round(sn.moon.frac*100)}%`:''}.</p>
@@ -498,13 +561,14 @@ function drawPanel(){const P=$('#panel');const t=today();
  const dn=$('#dayNote');let nt;dn.oninput=()=>{clearTimeout(nt);nt=setTimeout(()=>{S.notes[sel]=dn.value;save()},400)}}
 
 function refresh(){computeAll();if(!EV[sel]&&!S.days[sel]&&EV[today()])sel=today();
- $('#pname').textContent=S.prop?.name||'Stand Picker';
+ $('#pname').textContent=S.prop?.name||HOME.name;
  $('#psub').textContent=S.prop?`${S.spots.length} stand${S.spots.length===1?'':'s'} · ${S.areas.length} deer area${S.areas.length===1?'':'s'}${WX?' · updated '+new Date(WX.fetched).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):''}`:'Best spot on the property, every day';
  drawStrip();drawMap();drawPanel()}
 
 /* ---------- start ---------- */
 initMap();indexWx();refresh();
-if(S.prop){S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(false).then(refresh)}else openSetup();
+S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(false).then(refresh);
+if(!S.spots.length&&!S.prop.boundary&&!LS.get('welcomed',false)){LS.set('welcomed',true);onxHelp()}
 let lastDay=today();setInterval(()=>{if(today()!==lastDay){lastDay=today();sel=today();loadWx(true).then(refresh)}},60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.prop)loadWx(false).then(refresh)});
 }
