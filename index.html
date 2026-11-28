@@ -148,7 +148,6 @@ summary{cursor:pointer;font-weight:600}
       <button class="ib" data-mode="area">Deer area (bedding, food, water)</button>
       <button class="ib" data-mode="mark">Mark for this day (buck seen, sign)</button>
       <button class="ib" data-mode="drive">Drive</button>
-      <button class="ib" data-mode="boundary">Edit boundary</button>
     </div>
   </div>
   <div class="rtools">
@@ -158,6 +157,7 @@ summary{cursor:pointer;font-weight:600}
       <div class="seg" id="layerSeg"><button data-l="sat" class="on">Satellite</button><button data-l="topo">Topo</button></div>
       <button class="ib on" id="btnParcels" aria-pressed="true">Property lines</button>
       <button class="ib" id="btnCones" aria-pressed="false">Scent cones</button>
+      <button class="ib" id="btnBnd" aria-pressed="false">Yellow boundary</button>
       <div class="note" style="line-height:1.5"><span style="color:#ff6b1a">&#9733;</span> best spot &middot; <span style="color:#2fb8bd">&#9679;</span> stand &middot; <span style="color:#8d978a">&#9679;</span> bad wind today</div>
     </div>
     <div class="windchip" id="windchip">—</div>
@@ -390,6 +390,7 @@ const pop=(btn,el)=>{btn.onclick=e=>{e.stopPropagation();const open=el.classList
 pop($('#btnAdd'),$('#addMenu'));pop($('#btnLayers'),$('#layersPop'));
 document.addEventListener('click',e=>{if(!e.target.closest('.menu,#btnAdd,#btnLayers'))document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'))});
 $('#btnFull').onclick=()=>{const w=document.querySelector('.mapwrap');w.classList.toggle('full');setTimeout(()=>map.invalidateSize(),60);if(w.classList.contains('full'))w.scrollIntoView({block:'start'})};
+let showBnd=LS.get('bnd',false);$('#btnBnd').classList.toggle('on',showBnd);$('#btnBnd').onclick=()=>{showBnd=!showBnd;LS.set('bnd',showBnd);$('#btnBnd').classList.toggle('on',showBnd);$('#btnBnd').setAttribute('aria-pressed',showBnd);drawMap()};
 let cones=LS.get('cones',false);$('#btnCones').classList.toggle('on',cones);$('#btnCones').onclick=()=>{cones=!cones;LS.set('cones',cones);$('#btnCones').classList.toggle('on',cones);$('#btnCones').setAttribute('aria-pressed',cones);drawMap()};
 $('#btnParcels').onclick=()=>{const on=!map.hasLayer(layers.parcels);on?layers.parcels.addTo(map):map.removeLayer(layers.parcels);LS.set('parcels',on);$('#btnParcels').classList.toggle('on',on);$('#btnParcels').setAttribute('aria-pressed',on);if(on&&map.getZoom()<15)toast('Zoom in to see property lines')};
 $('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;[layers.sat,layers.topo].forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
@@ -397,7 +398,7 @@ $('#perSeg').onclick=e=>{const p=e.target.dataset.p;if(!p)return;per=p;document.
 $('#btnLocate').onclick=()=>{if(!navigator.geolocation){toast('Location not available here');return}navigator.geolocation.getCurrentPosition(p=>{grp.me.clearLayers();const ll=[p.coords.latitude,p.coords.longitude];L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#4aa8ff',fillOpacity:1}).addTo(grp.me);L.circle(ll,{radius:p.coords.accuracy,color:'#4aa8ff',weight:1,fillOpacity:.1}).addTo(grp.me);map.setView(ll,Math.max(map.getZoom(),17))},()=>toast('Could not get your location'),{enableHighAccuracy:true,timeout:10000})};
 
 function drawMap(){if(!map)return;Object.values(grp).forEach(g=>g!==grp.me&&g!==grp.draft&&g.clearLayers());
- if(S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ffe23a',weight:3.5,fill:false,interactive:false}).addTo(grp.bound);
+ if(showBnd&&S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ffe23a',weight:3.5,fill:false,interactive:false}).addTo(grp.bound);
  (S.lines||[]).forEach(ln=>{const pl=L.polyline(ln.pts,{color:'#38e1f0',weight:3,opacity:.9}).addTo(grp.lines);pl.bindTooltip(esc(ln.name||'Line'),{sticky:true});pl.on('click',()=>{if(mode)return;openSheet(`<h2>${esc(ln.name||'Line')}</h2><p class="note">An imported line (trail, creek, drag route…). It shows on the map but doesn't change scores.</p><div class="row" style="margin-top:14px"><button class="btn" id="lnV">Make this a drive</button><button class="btn ghost" id="lnC">Close</button><span style="flex:1"></span><button class="btn danger" id="lnD">Delete line</button></div>`,()=>{$('#lnC').onclick=closeSheet;$('#lnV').onclick=()=>{S.drives=S.drives||[];const dv={id:uid(),name:(ln.name||'Drive').replace(/^Line/,'Drive'),pts:ln.pts,notes:''};S.drives.push(dv);S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh();editDrive(dv.id,true)};$('#lnD').onclick=()=>confirmBox('Delete this line?',()=>{S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh()})})})});
  const ev=EV[sel];
  drawDrives(ev);
