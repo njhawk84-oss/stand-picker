@@ -64,7 +64,10 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 #modetxt{flex:1 1 180px}
 .mapcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:880;background:var(--card);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:center}
 .mapcard b{font:800 18px Archivo,sans-serif}.mapcard .note{display:block}
-.leaflet-bottom.leaflet-right{bottom:84px}
+.leaflet-bottom{bottom:84px}
+.mapcard:empty{display:none}
+#vDays.nopast .dc.past{display:none}
+.pastbtn{margin:0 0 10px}
 /* ---- today view ---- */
 .panel{padding:14px 14px 120px;max-width:820px;margin:0 auto}
 h2{font:800 26px/1.15 Archivo,sans-serif;margin:0 0 6px;letter-spacing:-.3px;text-wrap:balance}
@@ -179,7 +182,7 @@ label.f{display:block;font-size:14px;font-weight:600;color:var(--mute);margin:14
  </div>
 </section>
 
-<section class="view" id="vDays"><h2>Next 16 days</h2><p class="note" style="margin:-4px 0 12px">Tap a day to see where to sit.</p><nav class="strip" id="strip" aria-label="Days"></nav></section>
+<section class="view nopast" id="vDays"><h2>Next 16 days</h2><p class="note" style="margin:-4px 0 12px">Tap a day to see where to sit.</p><button class="btn ghost pastbtn" id="pastBtn">Show past days</button><nav class="strip" id="strip" aria-label="Days"></nav></section>
 
 <nav class="tabs" aria-label="Sections">
   <button class="tab on" data-v="vToday"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>Today</button>
@@ -712,12 +715,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.prop)lo
 </script>
 <script>
 {const $=s=>document.querySelector(s);
- const show=v=>{document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));if(v==='vMap'){setTimeout(()=>{window.dispatchEvent(new Event('resize'))},30)}window.scrollTo(0,0);try{localStorage.setItem('sp.tabB',v)}catch(e){}};
+ const show=v=>{document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));if(v==='vMap'){card();setTimeout(()=>{window.dispatchEvent(new Event('resize'))},30)}window.scrollTo(0,0);try{localStorage.setItem('sp.tabB',v)}catch(e){}};
  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>show(t.dataset.v));
  $('#strip').addEventListener('click',e=>{if(e.target.closest('.dc'))setTimeout(()=>show('vToday'),0)});
  const card=()=>{const a=document.querySelector('.ans .am'),w=document.querySelector('#windchip');const per=document.querySelector('#perSeg .on')?.dataset.p;const cards=document.querySelectorAll('.ans');const c=cards[per==='pm'?1:0];
-  $('#mapcard').innerHTML=c?`<div style="width:14px;height:14px;border-radius:50%;background:#ff5b00;flex:none"></div><div><b>${c.querySelector('.am').textContent}</b><span class="note">${c.querySelector('.al').textContent}</span></div>`:'';};
- new MutationObserver(card).observe($('#panel'),{childList:true,subtree:false});$('#perSeg').addEventListener('click',()=>setTimeout(card,0));
+  const am=c?.querySelector('.am'),al=c?.querySelector('.al');$('#mapcard').textContent='';if(am){const dot=document.createElement('div');dot.style.cssText='width:16px;height:16px;border-radius:50%;background:#ff5b00;flex:none;box-shadow:0 0 0 3px #ff5b0033';const t=document.createElement('div');const b=document.createElement('b');b.textContent=am.textContent;const n=document.createElement('span');n.className='note';n.textContent=al?al.textContent:'';t.append(b,n);$('#mapcard').append(dot,t)}};
+ new MutationObserver(card).observe($('#panel'),{childList:true,subtree:false});setTimeout(card,800);
+ $('#pastBtn').onclick=()=>{const v=$('#vDays');v.classList.toggle('nopast');$('#pastBtn').textContent=v.classList.contains('nopast')?'Show past days':'Hide past days'};$('#perSeg').addEventListener('click',()=>setTimeout(card,0));
  document.addEventListener('click',e=>{if(e.target.closest('[data-sp],[data-dv]'))show('vMap')},true);
  // tap a stand in map edit mode: stay on map
 }
