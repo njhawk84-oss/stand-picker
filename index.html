@@ -385,11 +385,20 @@ function drawMap(){if(!map)return;Object.values(grp).forEach(g=>g!==grp.me&&g!==
 /* ---------- drives ---------- */
 const driveLen=pts=>{let d=0;for(let i=1;i<pts.length;i++)d+=dist({lat:pts[i-1][0],lng:pts[i-1][1]},{lat:pts[i][0],lng:pts[i][1]});return d};
 const driveDir=dv=>{const a=dv.pts[0],b=dv.pts[dv.pts.length-1];return brg({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})};
-function driveCheck(dv,w){if(!w)return null;const dir=driveDir(dv),scent=(w.dir+180)%360,d=angDiff(dir,scent);
- if(w.wind<2.5)return{v:'ok',t:'Almost no wind — scent will hang; any direction works, keep drivers quiet and slow.'};
- if(d<50)return{v:'good',t:`Good: ${cmp(w.dir)} wind is at the drivers' backs. Their scent pushes deer ahead, and standers at the end are downwind so deer can't smell them.`};
- if(d<120)return{v:'ok',t:`Crosswind (${cmp(w.dir)}). Deer often slip out the downwind side — put an extra stander on the ${cmp(scent)} flank.`};
- return{v:'bad',t:`Poor: ${cmp(w.dir)} wind blows in the drivers' faces, carrying standers' scent back to the deer. Run it the other way today, or pick another drive.`}}
+function driveGeom(dv){let vx=0,vy=0;for(let i=1;i<dv.pts.length;i++){const a={lat:dv.pts[i-1][0],lng:dv.pts[i-1][1]},b={lat:dv.pts[i][0],lng:dv.pts[i][1]},d=dist(a,b),bb=rad(brg(a,b));vx+=Math.sin(bb)*d;vy+=Math.cos(bb)*d}
+ const len=driveLen(dv.pts);return{dir:(deg(Math.atan2(vx,vy))+360)%360,straight:Math.hypot(vx,vy)/(len||1)}}
+const nearStands=(p,r)=>S.spots.map(s=>({s,d:dist(s,{lat:p[0],lng:p[1]})})).filter(x=>x.d<r).sort((a,b)=>a.d-b.d).map(x=>x.s);
+function flankStands(dv,scent){const out=[];for(const s of S.spots){let best=1e9,bp=null;for(const p of dv.pts){const d=dist(s,{lat:p[0],lng:p[1]});if(d<best){best=d;bp=p}}
+ if(best>40&&best<300&&angDiff(brg({lat:bp[0],lng:bp[1]},s),scent)<60)out.push({s,best})}return out.sort((a,b)=>a.best-b.best).slice(0,2).map(x=>x.s.name)}
+const nameList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0];
+function driveCheck(dv,w){if(!w)return null;const g=driveGeom(dv);
+ if(g.straight<.35)return{v:'ok',score:1,t:"This drive loops back on itself, so the app can't tell which way deer get pushed. Redraw it as a line from where the drivers start to where the standers wait."};
+ const dir=g.dir,scent=(w.dir+180)%360,d=angDiff(dir,scent),endN=nearStands(dv.pts[dv.pts.length-1],200).slice(0,2).map(s=>s.name),endTxt=endN.length?nameList(endN):'the standers at the end';
+ if(w.wind<2.5)return{v:'ok',score:2,t:`Almost no wind, so scent just hangs. The drive works either way. Keep drivers slow and quiet so deer sneak toward ${endTxt}.`};
+ if(d<50)return{v:'good',score:3,t:`Good: the ${cmp(w.dir)} wind is at the drivers' backs. Their scent nudges deer ahead toward ${endTxt}, and the standers there are downwind, so the deer can't smell them.`};
+ if(d<130){const rel=((scent-dir)%360+360)%360,side=rel<180?'right':'left',fl=flankStands(dv,scent);
+  return{v:'ok',score:2,t:`Crosswind: the ${cmp(w.dir)} wind blows toward the drivers' ${side} side as they walk. Pushed deer often slip out downwind, so ${fl.length?`put a stander at ${nameList(fl)} on that side`:`put an extra stander on the drivers' ${side} side`}.`}}
+ return{v:'bad',score:0,t:`Poor: the ${cmp(w.dir)} wind blows into the drivers' faces, so it carries scent from ${endTxt} back to the deer. Tap the drive and press Reverse direction to run it the other way today, or pick another drive.`}}
 const vcol=v=>v==='good'?'var(--good)':v==='ok'?'var(--mid)':'var(--bad)';
 function drawDrives(ev){(S.drives||[]).forEach(dv=>{const w=ev?.w[per],ck=driveCheck(dv,w);const c=ck?{good:'#7cc44a',ok:'#e5b53a',bad:'#e5553f'}[ck.v]:'#ff9f1a';
  const pl=L.polyline(dv.pts,{color:c,weight:4,dashArray:'10 7'}).addTo(grp.lines);pl.bindTooltip(esc(dv.name)+(ck?' — '+({good:'good wind',ok:'crosswind',bad:'bad wind'}[ck.v]):''),{sticky:true});pl.on('click',()=>{if(!mode)editDrive(dv.id)});
@@ -586,7 +595,8 @@ function drawPanel(){const P=$('#panel');const t=today();
   <p class="note" style="margin-top:10px">Saved summary from ${esc(new Date(sn.saved).toLocaleDateString())}${sn.moon?` · ${esc(sn.moon.name)} ${Math.round(sn.moon.frac*100)}%`:''}.</p>
   ${sn.ranked?.length?`<h3>Stands that day</h3><table><thead><tr><th>Stand</th><th class="num">Morning</th><th class="num">Evening</th></tr></thead><tbody>${sn.ranked.map(r=>`<tr><td>${esc(r.name)}</td><td class="num"><span class="pill" style="background:${col(r.am)}">${r.am}</span></td><td class="num"><span class="pill" style="background:${col(r.pm)}">${r.pm}</span></td></tr>`).join('')}</tbody></table>`:''}`}
  else h+=`<div class="empty">No forecast for this day yet. Press the refresh button at the top.</div>`;
- if(ev&&S.drives?.length){h+=`<h3>Drives</h3><ul class="facts">${S.drives.map(dv=>{const a=driveCheck(dv,ev.w.am),p=driveCheck(dv,ev.w.pm);return `<li><span class="pts" style="display:grid;gap:4px"><span class="pill" style="background:${vcol(a.v)}">AM</span><span class="pill" style="background:${vcol(p.v)}">PM</span></span><span><a href="#" data-dv="${dv.id}" style="color:var(--ink);font-weight:600">${esc(dv.name)}</a> — drivers walk ${cmp(driveDir(dv))}<small>Morning: ${esc(a.t)}</small><small>Evening: ${esc(p.t)}</small></span></li>`}).join('')}</ul>`}
+ if(ev&&S.drives?.length){const pk=per,rk=[...S.drives].map(dv=>({dv,c:driveCheck(dv,ev.w[pk])})).sort((a,b)=>b.c.score-a.c.score);const top=rk[0];
+  h+=`<h3>Drives</h3><p>${top.c.score===3?`Best drive this ${pk==='am'?'morning':'evening'}: <b>${esc(top.dv.name)}</b>, because the wind is at the drivers' backs.`:`No drive has the wind at the drivers' backs this ${pk==='am'?'morning':'evening'}.${top.c.score===2?` <b>${esc(top.dv.name)}</b> is the best of them, with a crosswind.`:''}`}</p><ul class="facts">${rk.map(x=>x.dv).map(dv=>{const a=driveCheck(dv,ev.w.am),p=driveCheck(dv,ev.w.pm);return `<li><span class="pts" style="display:grid;gap:4px"><span class="pill" style="background:${vcol(a.v)}">AM</span><span class="pill" style="background:${vcol(p.v)}">PM</span></span><span><a href="#" data-dv="${dv.id}" style="color:var(--ink);font-weight:600">${esc(dv.name)}</a> — drivers walk ${cmp(driveDir(dv))}<small>Morning: ${esc(a.t)}</small><small>Evening: ${esc(p.t)}</small></span></li>`}).join('')}</ul>`}
  if(sel<=t){const sits=S.sits[sel]||[];h+=`<h3>Hunt log</h3><div class="row"><select id="sitSel" style="flex:1">${S.spots.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><button class="btn" id="sitAdd" ${S.spots.length?'':'disabled'}>I hunted here</button></div>
   <div class="log">${sits.map(id=>{const s=S.spots.find(x=>x.id===id);return `<div><span>Hunted ${esc(s?s.name:'(deleted stand)')}</span><button class="ib" data-unsit="${id}" aria-label="Remove">✕</button></div>`}).join('')}</div>`}
  const mk=S.marks[sel]||[];h+=`<h3>Marks for this day</h3>${mk.length?`<div class="log">${mk.map(m=>`<div><span><b>${esc(MTYPES[m.mtype]?.n||'Note')}</b> ${esc(m.text)}</span><button class="ib" data-mk="${m.id}">Edit</button></div>`).join('')}</div>`:'<p class="note">Press <b>+ Day mark</b> on the map to drop sightings, sign or notes on this day.</p>'}
