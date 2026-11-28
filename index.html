@@ -47,7 +47,8 @@ button{cursor:pointer}
 .seg button{border:0;background:none;min-height:40px;padding:0 12px;font-weight:600;font-size:14px}
 .seg button.on{background:var(--blaze);color:#111}
 .windchip{background:#1f291ce6;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px;display:flex;align-items:center;gap:8px;white-space:nowrap}
-.modebar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:950;background:#111a;backdrop-filter:blur(6px);border:1px solid var(--blaze);border-radius:12px;padding:8px 10px 8px 14px;display:flex;gap:10px;align-items:center;max-width:calc(100% - 20px);font-size:15px}
+.modebar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:950;background:#111d;backdrop-filter:blur(6px);border:1px solid var(--blaze);border-radius:12px;padding:8px 10px 8px 14px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;width:max-content;max-width:calc(100% - 20px);font-size:15px}
+#modetxt{flex:1 1 180px}
 .hidden{display:none!important}
 .btn{background:var(--blaze);color:#111;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:700}
 .btn.ghost{background:var(--bg3);color:var(--ink);border:1px solid var(--line)}
@@ -135,7 +136,7 @@ summary{cursor:pointer;font-weight:600}
     <div class="windchip" id="windchip">—</div>
     <button class="ib" id="btnLocate" aria-label="Show where I am"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </div>
-  <div class="modebar hidden" id="modebar"><span id="modetxt"></span><button class="btn" id="modeDone">Done</button></div>
+  <div class="modebar hidden" id="modebar"><span id="modetxt"></span><button class="btn ghost hidden" id="modeUndo">Undo</button><button class="btn ghost hidden" id="modeClear">Start over</button><button class="btn" id="modeDone">Done</button></div>
 </section>
 <main class="panel" id="panel"></main>
 <div class="sheet hidden" id="sheet"><div class="sheet-in" id="sheetIn"></div></div>
@@ -331,12 +332,15 @@ function onMapClick(e){const ll={lat:e.latlng.lat,lng:e.latlng.lng};
  else if(mode==='boundary'){draft.push([ll.lat,ll.lng]);drawDraft()}
  else if(mode==='setprop'){}
 }
-function drawDraft(){grp.draft.clearLayers();if(draft.length)L.polyline(draft.concat(draft.length>2?[draft[0]]:[]),{color:'#ff6b1a',dashArray:'6 6',weight:3}).addTo(grp.draft);draft.forEach(p=>L.circleMarker(p,{radius:5,color:'#ff6b1a',fillOpacity:1}).addTo(grp.draft));$('#modetxt').textContent=`Tap the corners of your property (${draft.length} so far)`}
+function drawDraft(){grp.draft.clearLayers();if(draft.length)L.polyline(draft.concat(draft.length>2?[draft[0]]:[]),{color:'#ff6b1a',dashArray:'6 6',weight:3}).addTo(grp.draft);draft.forEach(p=>L.circleMarker(p,{radius:5,color:'#ff6b1a',fillOpacity:1}).addTo(grp.draft));$('#modetxt').textContent=`Tap the corners of your property (${draft.length} so far)`;const u=$('#modeUndo');if(u)u.disabled=!draft.length}
 function setMode(m){mode=m;document.querySelectorAll('#tools .ib').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
  const txt={stand:'Tap the map where the stand is',area:'Tap the middle of a bedding area, food source, sanctuary or water',mark:`Tap to drop a mark for ${niceDate(sel,true)}`,boundary:'Tap the corners of your property'};
  $('#modebar').classList.toggle('hidden',!m);$('#modetxt').textContent=txt[m]||'';$('#modeDone').textContent=m==='boundary'?'Finish':'Cancel';
- if(m==='boundary'){draft=[];drawDraft()}else{grp.draft.clearLayers()}}
-$('#modeDone').onclick=()=>{if(mode==='boundary'){if(draft.length>=3){S.prop.boundary=draft;save();toast('Boundary saved')}else if(draft.length)toast('Need at least 3 corners')}setMode(null);drawMap()};
+ $('#modeUndo').classList.toggle('hidden',m!=='boundary');$('#modeClear').classList.toggle('hidden',m!=='boundary');
+ if(m==='boundary'){draft=(S.prop?.boundary||[]).map(p=>[...p]);drawDraft()}else{grp.draft.clearLayers()}}
+$('#modeUndo').onclick=e=>{e.stopPropagation();if(!draft.length){toast('Nothing to undo');return}draft.pop();drawDraft()};
+$('#modeClear').onclick=e=>{e.stopPropagation();draft=[];drawDraft();toast('Boundary cleared — tap the first corner')};
+$('#modeDone').onclick=()=>{if(mode==='boundary'){if(draft.length>=3){S.prop.boundary=draft;save();toast('Boundary saved')}else if(!draft.length&&S.prop.boundary){delete S.prop.boundary;save();toast('Boundary removed')}else if(draft.length)toast('Need at least 3 corners — boundary not changed')}setMode(null);drawMap()};
 document.querySelectorAll('#tools .ib').forEach(b=>b.onclick=()=>{if(!S.prop){openSetup();return}setMode(mode===b.dataset.mode?null:b.dataset.mode)});
 $('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;Object.values(layers).forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
 $('#perSeg').onclick=e=>{const p=e.target.dataset.p;if(!p)return;per=p;document.querySelectorAll('#perSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));drawMap()};
