@@ -205,11 +205,15 @@ function phase(ds){const d=pd(ds),m=d.getMonth()+1,day=d.getDate(),md=m*100+day;
  return{...PHASES[i],i,inRifle,opener:ds===r.open,pressure}}
 
 /* ---------- state ---------- */
-const HOME={name:'Glen Hope Property',lat:40.8105,lng:-78.4925,zoom:15};
+const HOME={name:'Glen Hope Property',lat:40.8105,lng:-78.4925,zoom:16};
+const SEED={"boundary":[[40.816472,-78.495804],[40.815243,-78.494346],[40.813983,-78.492887],[40.812881,-78.491637],[40.811621,-78.490387],[40.810833,-78.489137],[40.810203,-78.4882],[40.809258,-78.487262],[40.808155,-78.486221],[40.806895,-78.485388],[40.806108,-78.484971],[40.805005,-78.484929],[40.80343,-78.485075],[40.80217,-78.485388],[40.801698,-78.485804],[40.801068,-78.486429],[40.800438,-78.487262],[40.800122,-78.488304],[40.800044,-78.491221],[40.799965,-78.493929],[40.799886,-78.495388],[40.799256,-78.495596],[40.799807,-78.495804],[40.800122,-78.496013],[40.800359,-78.496638],[40.800753,-78.497679],[40.801225,-78.498721],[40.801855,-78.499971],[40.8028,-78.501221],[40.803903,-78.502054],[40.80532,-78.502263],[40.806738,-78.502367],[40.808155,-78.502471],[40.808786,-78.50195],[40.809416,-78.501742],[40.809888,-78.50195],[40.810676,-78.502887],[40.811306,-78.502992],[40.811936,-78.502887],[40.812723,-78.501638],[40.813511,-78.500388],[40.814298,-78.499554],[40.813983,-78.498929],[40.813432,-78.4982],[40.813905,-78.497783],[40.814456,-78.497054],[40.815401,-78.496429],[40.816031,-78.496013]],"spots":[{"name":"Tim's Shack","lat":40.81296,"lng":-78.496533,"type":"ridgepoint","notes":"Box blind. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Tower 1","lat":40.811857,"lng":-78.497888,"type":"ridgepoint","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Blind by Brock's","lat":40.809416,"lng":-78.496533,"type":"other","notes":"Unnamed blind in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Brock's Stand","lat":40.808707,"lng":-78.496075,"type":"other","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Power Line Stand","lat":40.807368,"lng":-78.493554,"type":"field","notes":"On the power line cut. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Should be a stand","lat":40.805635,"lng":-78.492054,"type":"other","notes":"Marked \"should be a stand\" in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Black Road Stand","lat":40.809179,"lng":-78.4892,"type":"trail","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Black Road lower stand","lat":40.808077,"lng":-78.490033,"type":"trail","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Round Top","lat":40.803383,"lng":-78.489721,"type":"ridgepoint","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Round Top lower stand","lat":40.802674,"lng":-78.490138,"type":"ridgepoint","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"West stand by water","lat":40.804848,"lng":-78.498825,"type":"other","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."}],"areas":[{"name":"Water","atype":"water","lat":40.804612,"lng":-78.499825}],"lines":[{"name":"Creek line (east)","pts":[[40.811857,-78.488096],[40.810991,-78.488179],[40.809731,-78.488263],[40.808471,-78.488054],[40.807683,-78.487262],[40.807084,-78.486388]]},{"name":"Line east of Power Line Stand","pts":[[40.806502,-78.491533],[40.80658,-78.490179],[40.806517,-78.488721],[40.80658,-78.487471],[40.80636,-78.486013],[40.806297,-78.485075]]},{"name":"Short line by Brock's","pts":[[40.808975,-78.495762],[40.80866,-78.495846],[40.808549,-78.496533]]}]};
+function applySeed(replace){if(replace){S.spots=[];S.areas=[];S.lines=[]}S.lines=S.lines||[];S.prop.boundary=SEED.boundary.map(p=>[...p]);const b=SEED.boundary;S.prop.lat=+(b.reduce((a,p)=>a+p[0],0)/b.length).toFixed(5);S.prop.lng=+(b.reduce((a,p)=>a+p[1],0)/b.length).toFixed(5);
+ SEED.spots.forEach(x=>S.spots.push({id:uid(),deerFrom:null,terr:null,...x}));SEED.areas.forEach(x=>S.areas.push({id:uid(),...x}));SEED.lines.forEach(x=>S.lines.push({id:uid(),name:x.name,pts:x.pts.map(p=>[...p])}));S.seeded=true;save()}
 let S=LS.get('state',null)||{prop:{...HOME},spots:[],areas:[],lines:[],drives:[],marks:{},sits:{},notes:{},days:{}};
 if(!S.prop)S.prop={...HOME};
 ['spots','areas','lines','drives'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});
 const save=()=>LS.set('state',S);
+let justSeeded=false;if(!S.seeded&&!S.spots.length){applySeed(false);justSeeded=true}
 let WX=LS.get('wx',null),H={},sel=today(),per=new Date().getHours()>=11?'pm':'am',mode=null,draft=[],EV={};
 
 /* ---------- weather ---------- */
@@ -325,15 +329,15 @@ function initMap(){
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:20,opacity:.8})]);
  layers.topo=L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:20,attribution:'USGS The National Map'});
  layers.sat.addTo(map);
- const PB='https://services.pasda.psu.edu/server/rest/services/PA_Parcels/MapServer/export';
- const DYN='&dynamicLayers='+encodeURIComponent(JSON.stringify([{id:1,source:{type:'mapLayer',mapLayerId:1},drawingInfo:{renderer:{type:'simple',symbol:{type:'esriSFS',style:'esriSFSNull',outline:{type:'esriSLS',style:'esriSLSSolid',color:[255,96,60,255],width:1.6}}}}}]));
+ const PB='https://arcgis.clearfieldco.org/ccserver/rest/services/Web_Viewer_Update_2025/MapServer/export';
+ const DYN='&dynamicLayers='+encodeURIComponent(JSON.stringify([{id:3,source:{type:'mapLayer',mapLayerId:3},drawingInfo:{renderer:{type:'simple',symbol:{type:'esriSFS',style:'esriSFSNull',outline:{type:'esriSLS',style:'esriSLSSolid',color:[255,96,60,255],width:1.6}}}}}]));
  let useDyn=true;
  const Parcels=L.TileLayer.extend({getTileUrl(c){const sz=this.getTileSize(),nw=c.scaleBy(sz),se=nw.add(sz),m=this._map,a=L.CRS.EPSG3857.project(m.unproject(nw,c.z)),b=L.CRS.EPSG3857.project(m.unproject(se,c.z));
-  return PB+'?bbox='+[a.x,b.y,b.x,a.y].map(v=>v.toFixed(2)).join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&format=png32&transparent=true&f=image&layers=show:1'+(useDyn?DYN:'')}});
- layers.parcels=new Parcels('',{minZoom:13,maxZoom:20,opacity:.95,zIndex:5,attribution:'Parcels: PASDA'});
+  return PB+'?bbox='+[a.x,b.y,b.x,a.y].map(v=>v.toFixed(2)).join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&format=png32&transparent=true&f=image&layers=show:3'+(useDyn?DYN:'')}});
+ layers.parcels=new Parcels('',{minZoom:15,maxZoom:20,opacity:.95,zIndex:5,attribution:'Parcels: Clearfield County GIS'});
  let perr=0;layers.parcels.on('tileerror',()=>{perr++;if(useDyn&&perr>3){useDyn=false;layers.parcels.redraw()}});
  if(LS.get('parcels',true))layers.parcels.addTo(map);else{$('#btnParcels').classList.remove('on');$('#btnParcels').setAttribute('aria-pressed','false')}
- map.on('zoomend',()=>{if(map.hasLayer(layers.parcels)&&map.getZoom()<13)toast('Zoom in to see property lines')});
+ map.on('zoomend',()=>{if(map.hasLayer(layers.parcels)&&map.getZoom()<15)toast('Zoom in to see property lines')});
  ['bound','lines','cones','areas','spots','marks','me','draft'].forEach(k=>grp[k]=L.layerGroup().addTo(map));
  map.on('click',onMapClick);
  map.on('moveend',()=>{if(S.prop&&!mode){S.prop.zoom=map.getZoom()}});
@@ -355,14 +359,14 @@ $('#modeUndo').onclick=e=>{e.stopPropagation();if(!draft.length){toast('Nothing 
 $('#modeClear').onclick=e=>{e.stopPropagation();draft=[];drawDraft();toast(mode==='drive'?'Cleared — tap where the drivers start':'Boundary cleared — tap the first corner')};
 $('#modeDone').onclick=()=>{if(mode==='drive'){if(draft.length>=2){const dv={id:uid(),name:'Drive '+(S.drives.length+1),pts:draft.slice(),notes:''};S.drives.push(dv);save();setMode(null);refresh();editDrive(dv.id,true)}else{if(draft.length)toast('A drive needs at least 2 points');setMode(null)}return}if(mode==='boundary'){if(draft.length>=3){S.prop.boundary=draft;save();toast('Boundary saved')}else if(!draft.length&&S.prop.boundary){delete S.prop.boundary;save();toast('Boundary removed')}else if(draft.length)toast('Need at least 3 corners — boundary not changed')}setMode(null);drawMap()};
 document.querySelectorAll('#tools .ib').forEach(b=>b.onclick=()=>{if(!S.prop){openSetup();return}setMode(mode===b.dataset.mode?null:b.dataset.mode)});
-$('#btnParcels').onclick=()=>{const on=!map.hasLayer(layers.parcels);on?layers.parcels.addTo(map):map.removeLayer(layers.parcels);LS.set('parcels',on);$('#btnParcels').classList.toggle('on',on);$('#btnParcels').setAttribute('aria-pressed',on);if(on&&map.getZoom()<13)toast('Zoom in to see property lines')};
+$('#btnParcels').onclick=()=>{const on=!map.hasLayer(layers.parcels);on?layers.parcels.addTo(map):map.removeLayer(layers.parcels);LS.set('parcels',on);$('#btnParcels').classList.toggle('on',on);$('#btnParcels').setAttribute('aria-pressed',on);if(on&&map.getZoom()<15)toast('Zoom in to see property lines')};
 $('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;[layers.sat,layers.topo].forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
 $('#perSeg').onclick=e=>{const p=e.target.dataset.p;if(!p)return;per=p;document.querySelectorAll('#perSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));drawMap()};
 $('#btnLocate').onclick=()=>{if(!navigator.geolocation){toast('Location not available here');return}navigator.geolocation.getCurrentPosition(p=>{grp.me.clearLayers();const ll=[p.coords.latitude,p.coords.longitude];L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#4aa8ff',fillOpacity:1}).addTo(grp.me);L.circle(ll,{radius:p.coords.accuracy,color:'#4aa8ff',weight:1,fillOpacity:.1}).addTo(grp.me);map.setView(ll,Math.max(map.getZoom(),17))},()=>toast('Could not get your location'),{enableHighAccuracy:true,timeout:10000})};
 
 function drawMap(){if(!map)return;Object.values(grp).forEach(g=>g!==grp.me&&g!==grp.draft&&g.clearLayers());
  if(S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ffe23a',weight:3.5,fill:false,interactive:false}).addTo(grp.bound);
- (S.lines||[]).forEach(ln=>{const pl=L.polyline(ln.pts,{color:'#38e1f0',weight:3,opacity:.9}).addTo(grp.lines);pl.bindTooltip(esc(ln.name||'Line'),{sticky:true});pl.on('click',()=>{if(mode)return;openSheet(`<h2>${esc(ln.name||'Line')}</h2><p class="note">An imported line (trail, creek, drag route…). It shows on the map but doesn't change scores.</p><div class="row" style="margin-top:14px"><button class="btn ghost" id="lnC">Close</button><span style="flex:1"></span><button class="btn danger" id="lnD">Delete line</button></div>`,()=>{$('#lnC').onclick=closeSheet;$('#lnD').onclick=()=>confirmBox('Delete this line?',()=>{S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh()})})})});
+ (S.lines||[]).forEach(ln=>{const pl=L.polyline(ln.pts,{color:'#38e1f0',weight:3,opacity:.9}).addTo(grp.lines);pl.bindTooltip(esc(ln.name||'Line'),{sticky:true});pl.on('click',()=>{if(mode)return;openSheet(`<h2>${esc(ln.name||'Line')}</h2><p class="note">An imported line (trail, creek, drag route…). It shows on the map but doesn't change scores.</p><div class="row" style="margin-top:14px"><button class="btn" id="lnV">Make this a drive</button><button class="btn ghost" id="lnC">Close</button><span style="flex:1"></span><button class="btn danger" id="lnD">Delete line</button></div>`,()=>{$('#lnC').onclick=closeSheet;$('#lnV').onclick=()=>{S.drives=S.drives||[];const dv={id:uid(),name:(ln.name||'Drive').replace(/^Line/,'Drive'),pts:ln.pts,notes:''};S.drives.push(dv);S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh();editDrive(dv.id,true)};$('#lnD').onclick=()=>confirmBox('Delete this line?',()=>{S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh()})})})});
  const ev=EV[sel];
  drawDrives(ev);
  S.areas.forEach(a=>{const t=ATYPES[a.atype];const m=L.marker([a.lat,a.lng],{draggable:true,icon:L.divIcon({className:'',html:`<span class="area" style="background:${t.c}">${esc(t.l+' '+(a.name||t.n.split(' ')[0]))}</span>`,iconAnchor:[14,12]})}).addTo(grp.areas);
@@ -449,7 +453,7 @@ function editMark(id,isNew){const L0=S.marks[sel]||[];const m=L0.find(x=>x.id===
  <div class="row" style="margin-top:16px"><button class="btn" id="mSave">Save</button><button class="btn ghost" id="mCancel">Cancel</button><span style="flex:1"></span><button class="btn danger" id="mDel">Delete</button></div>`,()=>{
   $('#mSave').onclick=()=>{m.mtype=$('#mType').value;m.text=$('#mText').value;save();closeSheet();refresh()};$('#mCancel').onclick=closeSheet;
   $('#mDel').onclick=()=>confirmBox('Delete this mark?',()=>{S.marks[sel]=L0.filter(x=>x.id!==id);save();refresh()})})}
-function confirmBox(q,yes){openSheet(`<h2>${q}</h2><p class="note">This can't be undone.</p><div class="row" style="margin-top:14px"><button class="btn danger" id="cY">Delete</button><button class="btn ghost" id="cN">Keep</button></div>`,()=>{$('#cY').onclick=()=>{closeSheet();yes()};$('#cN').onclick=closeSheet})}
+function confirmBox(q,yes){openSheet(`<h2>${q}</h2><p class="note">This can't be undone.</p><div class="row" style="margin-top:14px"><button class="btn danger" id="cY">Yes</button><button class="btn ghost" id="cN">Keep</button></div>`,()=>{$('#cY').onclick=()=>{closeSheet();yes()};$('#cN').onclick=closeSheet})}
 
 /* ---------- setup ---------- */
 function openSetup(){openSheet(`<h2>Property settings</h2>
@@ -469,9 +473,9 @@ function openSetup(){openSheet(`<h2>Property settings</h2>
 
 function openMenu(){openSheet(`<h2>Menu</h2><div style="display:grid;gap:8px">
  <button class="btn ghost" id="m1">Property settings</button><button class="btn ghost" id="m2">How it picks spots</button>
- <button class="btn ghost" id="m6">Import from onX (GPX or KML file)</button><button class="btn ghost" id="m3">Back up my data</button><button class="btn ghost" id="m4">Restore from backup</button>
+ <button class="btn ghost" id="m6">Import from onX (GPX or KML file)</button><button class="btn ghost" id="m7">Reset pins to the onX picture</button><button class="btn ghost" id="m3">Back up my data</button><button class="btn ghost" id="m4">Restore from backup</button>
  <button class="btn ghost" id="m5">Close</button></div><p class="note" style="margin-top:12px">Everything is saved on this device. Back up now and then so a cleared browser doesn't lose your stands and history.</p>`,()=>{
- $('#m1').onclick=openSetup;$('#m6').onclick=onxHelp;$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
+ $('#m1').onclick=openSetup;$('#m6').onclick=onxHelp;$('#m7').onclick=()=>confirmBox('Replace your stands, areas and lines with the ones from the onX picture?',async()=>{applySeed(true);map.fitBounds(S.prop.boundary,{padding:[20,20]});S.spots.forEach(fetchTerrain);await loadWx(true);refresh();toast('Pins reset from the onX picture')});$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
  $('#m3').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stand-picker-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup downloaded')};
  $('#m4').onclick=()=>$('#importFile').click()})}
 $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;S.lines=S.lines||[];S.drives=S.drives||[];['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
@@ -602,8 +606,8 @@ function refresh(){computeAll();if(!EV[sel]&&!S.days[sel]&&EV[today()])sel=today
 
 /* ---------- start ---------- */
 initMap();indexWx();refresh();
-S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(false).then(refresh);
-if(!S.spots.length&&!S.prop.boundary&&!LS.get('welcomed',false)){LS.set('welcomed',true);onxHelp()}
+if(justSeeded){map.fitBounds(S.prop.boundary,{padding:[20,20]});S.prop.zoom=map.getZoom();save();toast('Loaded your boundary and stands from the onX picture')}
+S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(justSeeded).then(refresh);
 let lastDay=today();setInterval(()=>{if(today()!==lastDay){lastDay=today();sel=today();loadWx(true).then(refresh)}},60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.prop)loadWx(false).then(refresh)});
 }
