@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stand Picker: A vs B</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0ea,#101410);--ink:light-dark(#141810,#eef1e8);--mute:light-dark(#5b6352,#a3ad99);--card:light-dark(#fff,#1a2019);--line:light-dark(#dcdfd4,#323c30)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+header{padding:14px 16px 6px}h1{font:800 24px/1.1 Archivo;margin:0}p{margin:6px 0;color:var(--mute);font-size:14px}
+.wrap{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 10px 16px}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.lab{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:800}
+.lab a{font-size:13px;font-weight:700;color:#fff;background:#ff5b00;border-radius:10px;padding:8px 10px;text-decoration:none;white-space:nowrap}
+.phone{position:relative;width:100%;aspect-ratio:390/800;border-radius:22px;overflow:hidden;border:6px solid #141810;background:#000}
+.phone iframe{position:absolute;top:0;left:0;width:390px;height:800px;border:0;transform-origin:0 0}
+table{width:calc(100% - 20px);margin:0 10px 30px;border-collapse:collapse;background:var(--card);border-radius:14px;overflow:hidden;font-size:14px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mute);font-weight:700;font-size:13px}
+</style></head><body>
+<header><h1>A vs B</h1><p>Same stands, same data. Scroll and tap inside each phone. Use the orange buttons to open one full screen.</p></header>
+<div class="wrap">
+ <div class="col"><div class="lab">A · Current<a href="../" target="_top">Open A</a></div><div class="phone"><iframe src="../?embed=1" title="Version A"></iframe></div></div>
+ <div class="col"><div class="lab">B · Field<a href="../b/" target="_top">Open B</a></div><div class="phone"><iframe src="../b/?embed=1" title="Version B"></iframe></div></div>
+</div>
+<table>
+<thead><tr><th></th><th>A · Current</th><th>B · Field</th></tr></thead>
+<tbody>
+<tr><td><b>Layout</b></td><td>One long scrolling page: days, map, then answer</td><td>Bottom tabs: Today, Map, Days. One thing per screen</td></tr>
+<tr><td><b>Today's answer</b></td><td>Below the map, you scroll to find it</td><td>First thing you see, big card</td></tr>
+<tr><td><b>Map</b></td><td>Half the screen</td><td>Full screen, with today's pick pinned at the bottom</td></tr>
+<tr><td><b>Look</b></td><td>Dark green everywhere</td><td>Light and high-contrast in daylight, dark at night (follows your phone)</td></tr>
+<tr><td><b>Buttons</b></td><td>44px</td><td>48–64px, easier with gloves</td></tr>
+<tr><td><b>Forecast</b></td><td>Side-scrolling strip of small cards</td><td>Full-width list, one day per row</td></tr>
+</tbody></table>
+<script>
+const fit=()=>document.querySelectorAll('.phone').forEach(p=>{p.querySelector('iframe').style.transform=`scale(${p.clientWidth/390})`});
+new ResizeObserver(fit).observe(document.body);fit();
+</script>
+</body></html>

@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stand Picker">
+<meta name="theme-color" content="#1b2318">
+<title>Stand Picker B</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: a tough field tool — high contrast, glove-sized targets, one answer per screen.
+IDEA: like a hunting GPS: tabs at the bottom, the map is full-screen, today's call is a big blaze-orange card.
+PICTURE: full-bleed satellite map with named tower pins; the Today card says where to sit in one line.
+COLOUR and TYPE: light bark-grey ground (dark at night), white cards, blaze orange #ff5b00 for the pick, hunter green for good. Archivo + Archivo Narrow.
+LAYOUT: header, one view at a time (Today / Map / Days), fixed bottom tab bar.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#eef0ea,#101410);--card:light-dark(#ffffff,#1a2019);--card2:light-dark(#f6f7f3,#222a21);--ink:light-dark(#141810,#eef1e8);--mute:light-dark(#5b6352,#a3ad99);--line:light-dark(#dcdfd4,#323c30);--blaze:#ff5b00;--blazeink:#fff;--good:light-dark(#2e7d32,#6fc46a);--mid:light-dark(#b07800,#e8b33a);--bad:light-dark(#c0392b,#ef6a55);--shadow:0 1px 2px #0000001a,0 4px 14px #0000001f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+.hidden{display:none!important}
+.top{position:sticky;top:0;z-index:1200;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 14px 8px;background:var(--card);border-bottom:1px solid var(--line)}
+.top .grow{flex:1}
+.ttl{font:800 21px/1.1 Archivo,sans-serif;letter-spacing:-.2px}
+.sub{color:var(--mute);font-size:13px}
+.ib{min-width:48px;min-height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:15px;color:var(--ink)}
+.ib:focus-visible,.btn:focus-visible,.tab:focus-visible,.dc:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+.view{display:none}.view.on{display:block}
+/* ---- days view (strip turned into a list) ---- */
+#vDays{padding:14px 14px 110px}
+#vDays h2{margin:4px 0 12px}
+.strip{display:grid;gap:8px}
+.dc{display:grid;grid-template-columns:96px 74px minmax(0,1fr);grid-template-areas:"w n b" "w n s";align-items:center;column-gap:12px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;min-height:64px;box-shadow:var(--shadow)}
+.dc .dw{grid-area:w;font:700 17px Archivo,sans-serif;white-space:nowrap}
+.dc .dn{grid-area:n;font:700 15px "Archivo Narrow",sans-serif;padding:6px 0;border-radius:10px;color:#fff;text-align:center;text-transform:uppercase;letter-spacing:.3px}
+.dc .ds:nth-of-type(3){grid-area:s;color:var(--mute);font-size:14px;display:flex;gap:6px;align-items:center}
+.dc .ds:nth-of-type(4){grid-area:b;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc.on{border:2px solid var(--blaze)}
+.dc.past{opacity:.6}.dc.low .dw::after{content:" · rough";font-weight:500;color:var(--mute);font-size:13px}
+/* ---- map view ---- */
+#vMap{position:relative}
+.mapwrap{position:relative;height:calc(100vh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom));height:calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:360px}
+.mapwrap.full{height:calc(100dvh - 132px)}
+#map{position:absolute;inset:0;background:#0c100b}
+.tools{position:absolute;left:12px;top:12px;z-index:900;display:flex;flex-direction:column;gap:8px}
+.rtools{position:absolute;right:12px;top:12px;z-index:900;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.tools .ib,.rtools .ib{box-shadow:var(--shadow);border-color:transparent}
+#btnAdd{background:var(--blaze);color:#fff;font-size:16px;padding:0 18px}
+.seg{display:flex;background:var(--card);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.seg button{border:0;background:none;min-height:48px;padding:0 14px;font-weight:700;font-size:15px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.windchip{background:var(--card);border-radius:14px;padding:8px 12px;font-size:15px;display:flex;gap:8px;align-items:center;white-space:nowrap;box-shadow:var(--shadow);min-height:48px}
+.windchip span:first-child{color:var(--blaze)}
+.menu{background:var(--card);border-radius:16px;padding:10px;display:grid;gap:8px;box-shadow:0 10px 30px #0005;max-width:min(300px,78vw)}
+.menu .ib{justify-content:flex-start;text-align:left;width:100%;border-color:var(--line);box-shadow:none}
+.menu .ib.on{background:var(--ink);color:var(--bg)}
+.modebar{position:absolute;left:12px;right:12px;bottom:12px;z-index:950;background:var(--card);border:2px solid var(--blaze);border-radius:16px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;box-shadow:var(--shadow);font-weight:600}
+#modetxt{flex:1 1 180px}
+.mapcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:880;background:var(--card);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:center}
+.mapcard b{font:800 18px Archivo,sans-serif}.mapcard .note{display:block}
+.leaflet-bottom.leaflet-right{bottom:84px}
+/* ---- today view ---- */
+.panel{padding:14px 14px 120px;max-width:820px;margin:0 auto}
+h2{font:800 26px/1.15 Archivo,sans-serif;margin:0 0 6px;letter-spacing:-.3px;text-wrap:balance}
+h3{font:800 19px/1.2 Archivo,sans-serif;margin:24px 0 10px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
+.tag{font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--card2);color:var(--mute);white-space:nowrap}
+.tag.hot{background:var(--blaze);color:#fff}
+.answer{display:grid;gap:12px}
+.ans{background:var(--card);border-radius:20px;padding:18px;box-shadow:var(--shadow);border:0!important;position:relative;overflow:hidden}
+.ans::before{content:"";position:absolute;inset:0 auto 0 0;width:8px;background:var(--blaze)}
+.ans .al{font-size:14px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}
+.ans .am{font:800 32px/1.08 Archivo,sans-serif;margin:6px 0 8px;letter-spacing:-.5px}
+.ans .aw{font-size:17px}
+.ans .as{font-size:15px;color:var(--mute);margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.mv{display:inline-block;border-radius:8px;padding:1px 9px;font-weight:800;font-size:14px;color:#fff;text-transform:uppercase}
+.answer .ans:first-child .am::after{content:""}
+.cond{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;margin-top:12px}
+.cell{background:var(--card);border-radius:14px;padding:10px 12px;box-shadow:var(--shadow)}
+.cell .k{font-size:13px;color:var(--mute);font-weight:600}.cell .v{font:700 20px/1.2 "Archivo Narrow",sans-serif;white-space:nowrap}.cell .s{font-size:13px;color:var(--mute)}
+.facts{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.facts li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;background:var(--card);border-radius:14px;padding:10px 12px;align-items:baseline;box-shadow:var(--shadow)}
+.pts{font:700 18px "Archivo Narrow",sans-serif;text-align:right}
+.pos{color:var(--good)}.neg{color:var(--bad)}.zer{color:var(--mute)}
+.facts small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600;font-size:13px}
+td.num{text-align:right;white-space:nowrap}
+.pill{display:inline-block;min-width:40px;text-align:center;border-radius:8px;padding:2px 6px;color:#fff;font:700 16px "Archivo Narrow",sans-serif}
+.warn{color:var(--bad);font-weight:700;font-size:13px}
+.empty{background:var(--card);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+.empty ol{margin:8px 0 0;padding-left:22px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.log{display:grid;gap:8px;margin-top:8px}.log div{display:flex;gap:10px;align-items:center;background:var(--card);border-radius:14px;padding:8px 12px;box-shadow:var(--shadow)}.log div span{flex:1}
+details{background:var(--card2);border-radius:16px;padding:12px 14px;margin-top:14px}
+details.more{margin-top:16px}summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:center}
+.btn{background:var(--blaze);color:#fff;border:0;border-radius:14px;min-height:50px;padding:0 18px;font-weight:800;font-size:16px}
+.btn.ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+.btn.danger{background:light-dark(#fde8e4,#4a1a14);color:var(--bad);border:1px solid var(--bad)}
+textarea,input[type=text],input[type=search],select{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;min-height:50px}
+textarea{min-height:90px;resize:vertical}
+label.f{display:block;font-size:14px;font-weight:600;color:var(--mute);margin:14px 0 6px}
+.note{font-size:14px;color:var(--mute)}
+.sheet{position:fixed;inset:0;z-index:2000;background:#0008;display:flex;align-items:flex-end;justify-content:center}
+.sheet-in{background:var(--bg);border-radius:22px 22px 0 0;width:min(640px,100%);max-height:90vh;overflow:auto;padding:12px 16px calc(24px + env(safe-area-inset-bottom))}
+.sheet-in::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px}
+@media(min-width:700px){.sheet{align-items:center}.sheet-in{border-radius:22px}}
+.compass{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.compass button{min-height:50px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:700}
+.compass button.on{background:var(--blaze);color:#fff;border-color:var(--blaze)}
+.results button{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:6px;min-height:50px}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:3000;background:#141810;color:#fff;padding:12px 16px;border-radius:14px;font-size:15px;max-width:92vw;transition:opacity .25s;opacity:0;pointer-events:none;box-shadow:var(--shadow)}
+.toast.show{opacity:1}
+/* ---- pins ---- */
+.pin{width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px #000a}
+.pin b{transform:rotate(45deg);font:700 15px "Archivo Narrow",sans-serif;color:#111}
+.area{padding:4px 8px;border-radius:8px;border:2px solid #fff;font:700 13px Archivo,sans-serif;color:#111;white-space:nowrap;box-shadow:0 2px 6px #0009;display:inline-block}
+.mk{width:26px;height:26px;border-radius:7px;transform:rotate(45deg);border:2px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px #000a}
+.mk b{transform:rotate(-45deg);font:700 12px Archivo,sans-serif;color:#fff}
+.spin{position:relative;width:36px;height:36px}
+.plab{position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;font:800 13px/1.1 Archivo,sans-serif;color:#fff;background:#000a;padding:2px 6px;border-radius:6px;pointer-events:none}
+.spin.best .plab{background:var(--blaze)}
+#map.nolab .plab{display:none}
+.selm .pin,.mk.selm,.area.selm{box-shadow:0 0 0 4px #fff,0 0 0 7px #ff5b00,0 2px 8px #000!important}
+.dragging{opacity:.85;transform:scale(1.15)}
+.leaflet-marker-icon .pin,.leaflet-marker-icon .area,.leaflet-marker-icon .mk{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.leaflet-container{font:inherit}.leaflet-tooltip{background:#111d;color:#fff;border:0;font-size:13px}
+.leaflet-control-zoom a{width:44px!important;height:44px!important;line-height:44px!important;font-size:22px!important}
+.howto a{color:var(--blaze)}
+/* ---- tab bar ---- */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:1500;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 16px #0000001a}
+.tab{border:0;background:none;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:700;font-size:13px;color:var(--mute)}
+.tab svg{width:26px;height:26px}
+.tab.on{color:var(--blaze)}
+@media(min-width:900px){.answer{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<header class="top">
+  <div class="grow"><div class="ttl" id="pname">Glen Hope Property</div><div class="sub" id="psub">Best stand today</div></div>
+  <button class="ib" id="btnRefresh" aria-label="Refresh forecast"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+  <button class="ib" id="btnMenu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+</header>
+
+<section class="view on" id="vToday"><main class="panel" id="panel"></main></section>
+
+<section class="view" id="vMap">
+ <div class="mapwrap">
+  <div id="map"></div>
+  <div class="tools" id="tools">
+    <button class="ib" id="btnAdd" aria-expanded="false">+ Add</button>
+    <div class="menu hidden" id="addMenu">
+      <button class="ib" data-mode="stand">Stand or blind</button>
+      <button class="ib" data-mode="area">Deer area (bedding, food, water)</button>
+      <button class="ib" data-mode="mark">Mark for this day (buck seen, sign)</button>
+      <button class="ib" data-mode="drive">Drive</button>
+    </div>
+  </div>
+  <div class="rtools">
+    <div class="seg" id="perSeg"><button data-p="am" class="on">AM</button><button data-p="pm">PM</button></div>
+    <div class="row" style="justify-content:flex-end;gap:8px"><button class="ib" id="btnLayers" aria-expanded="false" aria-label="Map layers"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button><button class="ib hidden" id="btnFull" aria-label="Bigger map"></button></div>
+    <div class="menu hidden" id="layersPop">
+      <div class="seg" id="layerSeg"><button data-l="sat" class="on">Satellite</button><button data-l="topo">Topo</button></div>
+      <button class="ib on" id="btnParcels" aria-pressed="true">Property lines</button>
+      <button class="ib" id="btnCones" aria-pressed="false">Scent cones</button>
+      <button class="ib" id="btnBnd" aria-pressed="false">Yellow boundary</button>
+    </div>
+    <div class="windchip" id="windchip">—</div>
+    <button class="ib" id="btnLocate" aria-label="Show where I am"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  </div>
+  <div class="mapcard" id="mapcard"></div>
+  <div class="modebar hidden" id="modebar"><span id="modetxt"></span><button class="btn ghost hidden" id="modeUndo">Undo</button><button class="btn ghost hidden" id="modeClear">Start over</button><button class="btn" id="modeDone">Done</button></div>
+ </div>
+</section>
+
+<section class="view" id="vDays"><h2>Next 16 days</h2><p class="note" style="margin:-4px 0 12px">Tap a day to see where to sit.</p><nav class="strip" id="strip" aria-label="Days"></nav></section>
+
+<nav class="tabs" aria-label="Sections">
+  <button class="tab on" data-v="vToday"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>Today</button>
+  <button class="tab" data-v="vMap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg>Map</button>
+  <button class="tab" data-v="vDays"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Days</button>
+</nav>
+<div class="sheet hidden" id="sheet"><div class="sheet-in" id="sheetIn"></div></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="importFile" accept="application/json,.json" class="hidden">
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+<script>
+{
+/* ---------- basics ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem('sp.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('sp.'+k,JSON.stringify(v))}catch(e){toast('Could not save on this device')}}};
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const today=()=>ymd(new Date());
+const uid=()=>Math.random().toString(36).slice(2,9);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const hnum=t=>{const p=t.split('T')[1].split(':');return +p[0]+p[1]/60};
+const fmtH=h=>{h=((h%24)+24)%24;let H=Math.floor(h),M=Math.round((h-H)*60);if(M===60){H++;M=0}const ap=H>=12?'PM':'AM';return `${(H%12)||12}:${pad(M)} ${ap}`};
+const fmtT=d=>d?d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'—';
+const C16=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const cmp=d=>C16[Math.round(((d%360)+360)%360/22.5)%16];
+const angDiff=(a,b)=>{const d=Math.abs(((a-b)%360+360)%360);return d>180?360-d:d};
+const R=6371000,rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
+const dist=(a,b)=>{const dl=rad(b.lat-a.lat),dn=rad(b.lng-a.lng);const h=Math.sin(dl/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const brg=(a,b)=>{const y=Math.sin(rad(b.lng-a.lng))*Math.cos(rad(b.lat)),x=Math.cos(rad(a.lat))*Math.sin(rad(b.lat))-Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lng-a.lng));return (deg(Math.atan2(y,x))+360)%360};
+const dest=(p,b,m)=>{const d=m/R,t=rad(b),l1=rad(p.lat),n1=rad(p.lng);const l2=Math.asin(Math.sin(l1)*Math.cos(d)+Math.cos(l1)*Math.sin(d)*Math.cos(t));const n2=n1+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(l1),Math.cos(d)-Math.sin(l1)*Math.sin(l2));return {lat:deg(l2),lng:deg(n2)}};
+const col=v=>v>=70?'var(--good)':v>=50?'var(--mid)':'var(--bad)';
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600)}
+
+/* ---------- knowledge base (from the research) ---------- */
+const PHASES=[
+ {k:'early',n:'Early season',note:'Deer are on predictable food-to-bed patterns.'},
+ {k:'prerut',n:'Pre-rut',note:'Bucks start scraping and cruising; travel routes heat up.'},
+ {k:'rut',n:'Rut',note:'Bucks cruise all day looking for does; funnels and saddles shine.'},
+ {k:'post',n:'Post-rut / rifle season',note:'Hunting pressure drives deer to thick cover and escape routes.'},
+ {k:'late',n:'Late season',note:'Cold and hungry: food sources and sunny bedding slopes rule.'}];
+const TYPES={
+ saddle:{n:'Saddle',w:[5,7,9,8,5]},
+ bench:{n:'Bench / side-hill trail',w:[6,7,9,7,6]},
+ funnel:{n:'Funnel / pinch point',w:[6,8,10,9,6]},
+ creek:{n:'Creek or ditch crossing',w:[5,6,8,7,6]},
+ ridgepoint:{n:'Ridge point / ridge end',w:[5,7,7,7,5]},
+ trail:{n:'Trail intersection',w:[6,7,7,7,7]},
+ bedding:{n:'Bedding area edge',w:[6,8,8,8,7]},
+ thick:{n:'Thick cover / escape route',w:[4,5,6,9,7]},
+ food:{n:'Food source edge (oaks, plot, crops)',w:[9,7,5,6,10]},
+ field:{n:'Field edge / open view',w:[7,6,5,4,8]},
+ other:{n:'Other',w:[5,5,5,5,5]}};
+const TOD={am:{saddle:1,bench:1,funnel:1,ridgepoint:1,bedding:.5,thick:.5,food:-1,field:-1.5},pm:{food:1.5,field:1.5,trail:.5,creek:.5,bedding:-.5,ridgepoint:-.5}};
+const ATYPES={bedding:{n:'Bedding',c:'#c9a46a',l:'B'},food:{n:'Food',c:'#9bd06a',l:'F'},sanctuary:{n:'Sanctuary (never enter)',c:'#d98ad9',l:'S'},water:{n:'Water',c:'#6ab8e8',l:'W'}};
+const MTYPES={buck:{n:'Buck seen',c:'#d4442e',l:'B'},doe:{n:'Doe seen',c:'#c27a2c',l:'D'},sign:{n:'Rub / scrape / sign',c:'#7a5cc9',l:'S'},shot:{n:'Shot / recovery',c:'#111',l:'X'},note:{n:'Note',c:'#2f7fc0',l:'N'}};
+
+function thanksgiving(y){const d=new Date(y,10,1);const off=(4-d.getDay()+7)%7;return new Date(y,10,1+off+21)}
+function rifle(ds){const y=pd(ds).getFullYear();const o=thanksgiving(y);o.setDate(o.getDate()+2);const s=ymd(o);return{open:s,end:addDays(s,15)}}
+function phase(ds){const d=pd(ds),m=d.getMonth()+1,day=d.getDate(),md=m*100+day;let i;
+ if(md>=1221||m<=2)i=4;else if(md>=1121)i=3;else if(md>=1101)i=2;else if(md>=1015)i=1;else i=0;
+ const r=rifle(ds);if(i===2&&ds>=r.open)i=3;const inRifle=ds>=r.open&&ds<=r.end;
+ const dow=d.getDay();const pressure=inRifle&&(ds===r.open||ds===addDays(r.open,1)||dow===6||dow===0);
+ return{...PHASES[i],i,inRifle,opener:ds===r.open,pressure}}
+
+/* ---------- state ---------- */
+const HOME={name:'Glen Hope Property',lat:40.8105,lng:-78.4925,zoom:16};
+const SEED={"boundary":[[40.816472,-78.495804],[40.815243,-78.494346],[40.813983,-78.492887],[40.812881,-78.491637],[40.811621,-78.490387],[40.810833,-78.489137],[40.810203,-78.4882],[40.809258,-78.487262],[40.808155,-78.486221],[40.806895,-78.485388],[40.806108,-78.484971],[40.805005,-78.484929],[40.80343,-78.485075],[40.80217,-78.485388],[40.801698,-78.485804],[40.801068,-78.486429],[40.800438,-78.487262],[40.800122,-78.488304],[40.800044,-78.491221],[40.799965,-78.493929],[40.799886,-78.495388],[40.799256,-78.495596],[40.799807,-78.495804],[40.800122,-78.496013],[40.800359,-78.496638],[40.800753,-78.497679],[40.801225,-78.498721],[40.801855,-78.499971],[40.8028,-78.501221],[40.803903,-78.502054],[40.80532,-78.502263],[40.806738,-78.502367],[40.808155,-78.502471],[40.808786,-78.50195],[40.809416,-78.501742],[40.809888,-78.50195],[40.810676,-78.502887],[40.811306,-78.502992],[40.811936,-78.502887],[40.812723,-78.501638],[40.813511,-78.500388],[40.814298,-78.499554],[40.813983,-78.498929],[40.813432,-78.4982],[40.813905,-78.497783],[40.814456,-78.497054],[40.815401,-78.496429],[40.816031,-78.496013]],"spots":[{"name":"Tim's Shack","lat":40.81296,"lng":-78.496533,"type":"ridgepoint","notes":"Box blind. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Tower 1","lat":40.811857,"lng":-78.497888,"type":"ridgepoint","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Blind by Brock's","lat":40.809416,"lng":-78.496533,"type":"other","notes":"Unnamed blind in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Brock's Stand","lat":40.808707,"lng":-78.496075,"type":"other","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Power Line Stand","lat":40.807368,"lng":-78.493554,"type":"field","notes":"On the power line cut. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Should be a stand","lat":40.805635,"lng":-78.492054,"type":"other","notes":"Marked \"should be a stand\" in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Black Road Stand","lat":40.809179,"lng":-78.4892,"type":"trail","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Black Road lower stand","lat":40.808077,"lng":-78.490033,"type":"trail","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Round Top","lat":40.803383,"lng":-78.489721,"type":"ridgepoint","notes":"Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"Round Top lower stand","lat":40.802674,"lng":-78.490138,"type":"ridgepoint","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."},{"name":"West stand by water","lat":40.804848,"lng":-78.498825,"type":"other","notes":"Unnamed stand in onX. Placed from your onX screenshot; drag the pin if it is a little off."}],"areas":[{"name":"Water","atype":"water","lat":40.804612,"lng":-78.499825}],"lines":[{"name":"Creek line (east)","pts":[[40.811857,-78.488096],[40.810991,-78.488179],[40.809731,-78.488263],[40.808471,-78.488054],[40.807683,-78.487262],[40.807084,-78.486388]]},{"name":"Line east of Power Line Stand","pts":[[40.806502,-78.491533],[40.80658,-78.490179],[40.806517,-78.488721],[40.80658,-78.487471],[40.80636,-78.486013],[40.806297,-78.485075]]},{"name":"Short line by Brock's","pts":[[40.808975,-78.495762],[40.80866,-78.495846],[40.808549,-78.496533]]}]};
+function applySeed(replace){if(replace){S.spots=[];S.areas=[];S.lines=[]}S.lines=S.lines||[];S.prop.boundary=SEED.boundary.map(p=>[...p]);const b=SEED.boundary;S.prop.lat=+(b.reduce((a,p)=>a+p[0],0)/b.length).toFixed(5);S.prop.lng=+(b.reduce((a,p)=>a+p[1],0)/b.length).toFixed(5);
+ SEED.spots.forEach(x=>S.spots.push({id:uid(),deerFrom:null,terr:null,...x}));SEED.areas.forEach(x=>S.areas.push({id:uid(),...x}));SEED.lines.forEach(x=>S.lines.push({id:uid(),name:x.name,pts:x.pts.map(p=>[...p])}));S.seeded=true;save()}
+let S=LS.get('state',null)||{prop:{...HOME},spots:[],areas:[],lines:[],drives:[],marks:{},sits:{},notes:{},days:{}};
+if(!S.prop)S.prop={...HOME};
+['spots','areas','lines','drives'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});
+const save=()=>LS.set('state',S);
+let justSeeded=false;if(!S.seeded&&!S.spots.length){applySeed(false);justSeeded=true}
+let moveId=null,WX=LS.get('wx',null),H={},sel=today(),per=new Date().getHours()>=11?'pm':'am',mode=null,draft=[],EV={};
+
+/* ---------- weather ---------- */
+async function loadWx(force){
+ if(!S.prop)return;
+ const p=S.prop;const ok=WX&&WX.lat===p.lat&&WX.lon===p.lng&&WX.day===today()&&Date.now()-WX.fetched<3*3600e3;
+ if(ok&&!force){indexWx();return}
+ const u='https://api.open-meteo.com/v1/forecast?latitude='+p.lat.toFixed(4)+'&longitude='+p.lng.toFixed(4)+
+ '&hourly=temperature_2m,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover'+
+ '&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum'+
+ '&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&past_days=31&forecast_days=16';
+ try{const r=await fetch(u);if(!r.ok)throw new Error(r.status);const j=await r.json();
+  WX={lat:p.lat,lon:p.lng,day:today(),fetched:Date.now(),h:j.hourly,d:j.daily};LS.set('wx',WX);indexWx();toast('Forecast updated')}
+ catch(e){indexWx();toast(WX?'Offline — showing last saved forecast':'Could not reach the weather service')}
+}
+function indexWx(){H={};if(!WX)return;WX.h.time.forEach((t,i)=>{const d=t.slice(0,10);(H[d]=H[d]||[])[+t.slice(11,13)]=i})}
+function agg(ds,a,b){const ix=H[ds];if(!ix)return null;let n=0,t=0,ws=0,gx=0,pr=0,sn=0,cl=0,vx=0,vy=0;const h=WX.h;
+ for(let k=0;k<24;k++){const i=ix[k];if(i==null||k<Math.floor(a)||k>Math.ceil(b))continue;if(h.temperature_2m[i]==null)continue;n++;t+=h.temperature_2m[i];ws+=h.wind_speed_10m[i];gx=Math.max(gx,h.wind_gusts_10m[i]||0);pr+=h.precipitation[i]||0;sn+=h.snowfall[i]||0;cl+=h.cloud_cover[i]||0;
+  const r=rad(h.wind_direction_10m[i]);vx+=Math.sin(r)*h.wind_speed_10m[i];vy+=Math.cos(r)*h.wind_speed_10m[i]}
+ if(!n)return null;const dir=(deg(Math.atan2(vx,vy))+360)%360;const steady=Math.hypot(vx,vy)/(ws||1);
+ return{temp:t/n,wind:ws/n,gust:gx,dir,steady,precip:pr,snow:sn,cloud:cl/n}}
+const pressAt=(ds,h)=>{const ix=H[ds];if(!ix)return null;const i=ix[clamp(Math.round(h),0,23)];return i==null?null:WX.h.pressure_msl[i]};
+const globalPress=(ds,h,back)=>{const ix=H[ds];if(!ix)return null;const i=ix[clamp(Math.round(h),0,23)];if(i==null||i-back<0)return null;return WX.h.pressure_msl[i-back]};
+
+/* ---------- moon ---------- */
+function moonInfo(ds){if(!window.SunCalc||!S.prop)return null;const d=pd(ds);d.setHours(12);const il=SunCalc.getMoonIllumination(d);
+ let hi={a:-9,t:null},lo={a:9,t:null};const st=pd(ds);for(let m=0;m<1440;m+=10){const t=new Date(st.getTime()+m*6e4);const a=SunCalc.getMoonPosition(t,S.prop.lat,S.prop.lng).altitude;if(a>hi.a)hi={a,t};if(a<lo.a)lo={a,t}}
+ const p=il.phase;const name=p<.03||p>.97?'New moon':p<.22?'Waxing crescent':p<.28?'First quarter':p<.47?'Waxing gibbous':p<.53?'Full moon':p<.72?'Waning gibbous':p<.78?'Last quarter':'Waning crescent';
+ return{frac:il.fraction,phase:p,name,over:hi.t,under:lo.t}}
+function moonSvg(p,s=22){const c=s/2,r=c-1,k=Math.cos(2*Math.PI*p),rx=Math.abs(k)*r;const wax=p<.5;
+ const path=wax?`M${c},${c-r}A${r},${r} 0 0 1 ${c},${c+r}A${rx},${r} 0 0 ${k>0?0:1} ${c},${c-r}`:`M${c},${c-r}A${r},${r} 0 0 0 ${c},${c+r}A${rx},${r} 0 0 ${k>0?1:0} ${c},${c-r}`;
+ return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="#38412f" stroke="#6b7560"/><path d="${path}" fill="#f1ecd2"/></svg>`}
+const arrow=(d,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" style="transform:rotate(${(d+180)%360}deg)" aria-hidden="true"><path d="M12 2l6 18-6-4-6 4z" fill="currentColor"/></svg>`;
+
+/* ---------- scoring ---------- */
+function dayEval(ds){
+ if(!WX||!H[ds])return null;const di=WX.d.time.indexOf(ds);if(di<0)return null;
+ const sr=hnum(WX.d.sunrise[di]),ss=hnum(WX.d.sunset[di]);
+ const w={am:agg(ds,sr-.5,sr+3),pm:agg(ds,ss-3,ss+.5),day:agg(ds,0,23)};if(!w.am||!w.pm)return null;
+ const ph=phase(ds),moon=moonInfo(ds),common=[];const add=(L,pts,label,why)=>L.push({pts:Math.round(pts),label,why});
+ add(common,[0,4,14,6,3][ph.i],ph.n,ph.note);
+ if(ph.pressure)add(common,6,ph.opener?'Rifle opening day':'Weekend hunting pressure','Other hunters bump deer all day — sit long and cover escape routes.');
+ const prev=[1,2,3].map(k=>agg(addDays(ds,-k),0,23)).filter(Boolean);
+ if(prev.length){const pm=prev.reduce((a,b)=>a+b.temp,0)/prev.length,dt=w.day.temp-pm;
+  if(dt<=-10)add(common,12,`Big temperature drop (${Math.round(dt)}°F)`,'Temperature is the weather factor research ties most closely to buck movement; hunters swear by cold snaps.');
+  else if(dt<=-5)add(common,6,`Cooling trend (${Math.round(dt)}°F)`,'A noticeable cool-down usually means more daylight feeding.');
+  else if(dt>=10)add(common,-8,`Warm spell (+${Math.round(dt)}°F)`,'Unseasonable warmth pushes movement later into the dark.');}
+ const mx=WX.d.temperature_2m_max[di];if(ph.i>=2&&mx>58)add(common,-6,`Warm for the season (high ${Math.round(mx)}°F)`,'Deer with winter coats move less in the heat of the day.');
+ const y=agg(addDays(ds,-1),0,23);if(y&&y.precip>=.25&&w.day.precip<.05)add(common,6,'Clearing after rain','Deer that sat out the rain often get up and feed once it clears.');
+ const p0=pressAt(ds,sr),p12=globalPress(ds,sr,12);
+ if(p0!=null&&p12!=null){const dp=p0-p12;if(dp>=2.5)add(common,5,'Pressure rising after a low','Hunter favourite: rising barometer behind a front. Science is mixed; small weight.');else if(dp<=-3)add(common,4,'Pressure falling — front coming','Deer often feed ahead of a storm. Anecdotal; small weight.');else if(p0>1022)add(common,2,'High, steady pressure','Stable, clear conditions. Small weight.')}
+ if(moon){if(moon.frac<.3)add(common,3,`${moon.name} (${Math.round(moon.frac*100)}% lit)`,'Penn State collared deer moved a touch more in daylight around darker moons. Effect is tiny.');else if(moon.frac>.75)add(common,-2,`${moon.name} (${Math.round(moon.frac*100)}% lit)`,'Bright nights may shift a little feeding into the dark. GPS studies show the effect is tiny.');else add(common,0,`${moon.name} (${Math.round(moon.frac*100)}% lit)`,'Moon phase gets almost no weight — Mississippi State and Penn State GPS studies found no real effect.')}
+ const out={ds,sr,ss,w,ph,moon,common};
+ ['am','pm'].forEach(pk=>{const v=w[pk],L=[...common];
+  if(v.wind>18)add(L,-12,`Strong wind (${Math.round(v.wind)} mph)`,'GPS studies: buck movement drops in strong wind. Hunt sheltered, low spots.');
+  else if(v.wind>12)add(L,-4,`Breezy (${Math.round(v.wind)} mph)`,'Moderate wind trims movement a bit and makes deer jumpy.');
+  else if(v.wind>=3)add(L,4,`Light, steady wind (${Math.round(v.wind)} mph)`,'Ideal: deer move and you can predict where your scent goes.');
+  else add(L,1,'Nearly calm','Deer move, but scent pools and follows thermals — pick spots by terrain.');
+  if(v.steady<.6&&v.wind>=3)add(L,-3,'Wind direction shifting','A swirling wind is hard to play — favor spots that work for several directions.');
+  if(v.precip>.25&&v.wind>10)add(L,-12,'Steady rain with wind','Penn State: rain plus wind cut buck movement.');else if(v.precip>.15)add(L,-6,'Rain during the hunt','Steady rain reduces buck movement.');else if(v.precip>.02)add(L,-1,'Light drizzle','A little rain has little effect on deer.');
+  if(v.snow>0&&v.snow<3)add(L,4,'Light snow','Deer often move well in light snow, and you can track.');
+  if(pk==='am'&&v.wind<6&&v.temp<34&&v.precip<.02)add(L,3,'Calm, frosty morning','Classic good morning sit.');
+  const sc=clamp(50+L.reduce((a,b)=>a+b.pts,0),5,98);out[pk]={score:Math.round(sc),factors:L.filter(f=>f.pts!==0||/moon/i.test(f.label))}});
+ out.score=Math.max(out.am.score,out.pm.score);
+ out.spots=S.spots.map(sp=>({sp,am:spotEval(sp,'am',out),pm:spotEval(sp,'pm',out)}));
+ ['am','pm'].forEach(pk=>{const r=[...out.spots].sort((a,b)=>b[pk].odds-a[pk].odds);out[pk].best=r[0]||null});
+ return out}
+
+function autoDeer(sp,pk){const near=(types)=>{let b=null,bd=700;for(const a of S.areas){if(!types.includes(a.atype))continue;const d=dist(sp,a);if(d<bd){bd=d;b=a}}return b};
+ const a=pk==='am'?(near(['food'])||near(['bedding','sanctuary'])):(near(['bedding','sanctuary'])||near(['food']));return a?{dir:brg(sp,a),name:a.name||ATYPES[a.atype].n}:null}
+
+function spotEval(sp,pk,ev){const v=ev.w[pk],ph=ev.ph,r=[];let s=50;const add=(p,t)=>{p=Math.round(p);s+=p;r.push([p,t])};
+ const T=TYPES[sp.type]||TYPES.other,b=T.w[ph.i];
+ add((b-5)*5,`${T.n}: ${b>=9?'top':b>=7?'strong':b>=5?'average':'weak'} spot type for ${ph.n.toLowerCase()}`);
+ const tod=(TOD[pk][sp.type]||0)*4;if(tod)add(tod,pk==='am'?(tod>0?'Good morning setup — catches deer heading back to bed':'Better as an evening spot'):(tod>0?'Good evening setup — deer head to food before dark':'Better as a morning spot'));
+ if(ph.pressure){const m={thick:6,funnel:4,saddle:4,creek:2,field:-4,food:-2}[sp.type]||0;if(m)add(m,m>0?'Pressured deer slip through here when hunters push them':'Open spots go quiet under heavy pressure')}
+ const scent=(v.dir+180)%360,ts=v.wind<8?1:v.wind<14?.5:.2;let bad=false;
+ const t=sp.terr;
+ if(t){if(pk==='am'){if(t.cls==='high')add(8*ts,'Up high — morning thermals lift your scent over the deer');else if(t.cls==='low')add(-6*ts,'Down low in the morning — rising air can carry scent up to deer')}
+  else{if(t.cls==='low')add(6*ts,'Low spot — evening thermals sink, keeping you below the deer');else if(t.cls==='high')add(-6*ts,'Up high in the evening — sinking air drags your scent down to deer')}
+  if(v.wind>=14&&t.slope>5){if(angDiff(t.aspect,scent)<60)add(6,'Lee side of the hill — deer bed out of strong wind');else if(angDiff(t.aspect,v.dir)<60)add(-5,'Windward face — deer avoid it on gusty days')}
+  if(ph.i>=3&&v.temp<32&&t.slope>4&&t.aspect>=120&&t.aspect<=240)add(4,'South-facing slope — deer soak up sun on cold days')}
+ const auto=sp.deerFrom==null?autoDeer(sp,pk):null,dd=sp.deerFrom!=null?sp.deerFrom:auto?.dir;
+ if(v.wind<2.5)add(0,'Almost no wind — scent follows the thermals');
+ else if(dd!=null){const d=angDiff(scent,dd),src=auto?` (toward ${auto.name})`:'';
+  if(d<35){add(-30,`Bad wind: ${cmp(v.dir)} wind blows your scent right where deer come from${src}`);bad=true}
+  else if(d<70)add(-14,`Risky wind: scent quarters toward where deer come from${src}`);
+  else if(d<115)add(10,`Crosswind (${cmp(v.dir)}) — scent blows off to the side`);
+  else add(14,`Perfect wind (${cmp(v.dir)}) — in your face from the deer side`)}
+ else add(0,'Tip: set "Deer come from" on this stand so wind can be judged');
+ for(const a of S.areas){if(a.atype!=='bedding'&&a.atype!=='sanctuary')continue;const dd2=dist(sp,a);if(dd2>500||dd2<1)continue;if(angDiff(scent,brg(sp,a))<35){add(-12,`Scent drifts into ${a.name||ATYPES[a.atype].n.toLowerCase()} — you'll educate bedded deer`);bad=true;break}}
+ const recent=[1,2].some(k=>(S.sits[addDays(ev.ds,-k)]||[]).includes(sp.id));if(recent)add(-6,'Hunted in the last two days — let it rest');
+ if(bad&&s>35){r.unshift([35-s,'Score capped: a bad wind ruins any stand']);s=35}
+ s=clamp(s,1,99);
+ return{score:Math.round(s),odds:Math.round(.6*s+.4*(ev[pk]?ev[pk].score:50)),reasons:r.sort((a,b)=>Math.abs(b[0])-Math.abs(a[0])),bad,scent}}
+
+/* ---------- history snapshots ---------- */
+function snapshot(ev){const pick=pk=>{const b=ev[pk].best;return b?{name:b.sp.name,odds:b[pk].odds}:null};
+ return{score:ev.score,am:ev.am.score,pm:ev.pm.score,bestAm:pick('am'),bestPm:pick('pm'),phase:ev.ph.n,
+  wx:{amT:Math.round(ev.w.am.temp),amW:Math.round(ev.w.am.wind),amD:Math.round(ev.w.am.dir),pmT:Math.round(ev.w.pm.temp),pmW:Math.round(ev.w.pm.wind),pmD:Math.round(ev.w.pm.dir)},
+  moon:ev.moon?{name:ev.moon.name,frac:ev.moon.frac,phase:ev.moon.phase}:null,
+  ranked:ev.spots.map(x=>({name:x.sp.name,am:x.am.odds,pm:x.pm.odds})).sort((a,b)=>Math.max(b.am,b.pm)-Math.max(a.am,a.pm)).slice(0,8),saved:Date.now()}}
+function computeAll(){EV={};const t=today();if(!WX)return;
+ for(const ds of WX.d.time){const ev=dayEval(ds);if(!ev)continue;EV[ds]=ev;if(ds<=t)S.days[ds]=snapshot(ev)}
+ const keys=Object.keys(S.days).sort();while(keys.length>400)delete S.days[keys.shift()];save()}
+
+/* ---------- map ---------- */
+let map,layers={},grp={};
+function initMap(){
+ map=L.map('map',{zoomControl:false,maxZoom:20,tap:true}).setView(S.prop?[S.prop.lat,S.prop.lng]:[40.807,-78.497],S.prop?S.prop.zoom||16:15);
+ L.control.zoom({position:'bottomright'}).addTo(map);L.control.scale({imperial:true,metric:false,position:'bottomleft'}).addTo(map);
+ layers.sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:20,attribution:'Imagery © Esri'}),
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:20,opacity:.8})]);
+ layers.topo=L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:20,attribution:'USGS The National Map'});
+ layers.sat.addTo(map);
+ const PB='https://arcgis.clearfieldco.org/ccserver/rest/services/Web_Viewer_Update_2025/MapServer/export';
+ const DYN='&dynamicLayers='+encodeURIComponent(JSON.stringify([{id:3,source:{type:'mapLayer',mapLayerId:3},drawingInfo:{renderer:{type:'simple',symbol:{type:'esriSFS',style:'esriSFSNull',outline:{type:'esriSLS',style:'esriSLSSolid',color:[255,96,60,255],width:1.6}}},showLabels:false}}]));
+ let useDyn=true;
+ const Parcels=L.TileLayer.extend({getTileUrl(c){const sz=this.getTileSize(),nw=c.scaleBy(sz),se=nw.add(sz),m=this._map,a=L.CRS.EPSG3857.project(m.unproject(nw,c.z)),b=L.CRS.EPSG3857.project(m.unproject(se,c.z));
+  return PB+'?bbox='+[a.x,b.y,b.x,a.y].map(v=>v.toFixed(2)).join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&format=png32&transparent=true&f=image&layers=show:3'+(useDyn?DYN:'')}});
+ layers.parcels=new Parcels('',{minZoom:15,maxZoom:20,opacity:.95,zIndex:5,attribution:'Parcels: Clearfield County GIS'});
+ let perr=0;layers.parcels.on('tileerror',()=>{perr++;if(useDyn&&perr>3){useDyn=false;layers.parcels.redraw()}});
+ if(LS.get('parcels',true))layers.parcels.addTo(map);else{$('#btnParcels').classList.remove('on');$('#btnParcels').setAttribute('aria-pressed','false')}
+ map.on('zoomend',()=>{if(map.hasLayer(layers.parcels)&&map.getZoom()<15)toast('Zoom in to see property lines')});
+ ['bound','lines','cones','areas','spots','marks','me','draft'].forEach(k=>grp[k]=L.layerGroup().addTo(map));
+ map.on('click',onMapClick);
+ const lab=()=>document.getElementById('map').classList.toggle('nolab',map.getZoom()<15);map.on('zoomend',lab);lab();
+ map.on('moveend',()=>{if(S.prop&&!mode){S.prop.zoom=map.getZoom()}});
+}
+function onMapClick(e){const ll={lat:e.latlng.lat,lng:e.latlng.lng};
+ if(!mode&&selId){selId=null;drawMap();return}
+ if(mode==='stand'){const sp={id:uid(),name:'Stand '+(S.spots.length+1),type:'other',lat:ll.lat,lng:ll.lng,deerFrom:null,notes:'',terr:null};S.spots.push(sp);save();fetchTerrain(sp);setMode(null);editSpot(sp.id,true)}
+ else if(mode==='area'){const a={id:uid(),atype:'bedding',name:'',lat:ll.lat,lng:ll.lng};S.areas.push(a);save();setMode(null);editArea(a.id,true)}
+ else if(mode==='mark'){const m={id:uid(),mtype:'buck',text:'',lat:ll.lat,lng:ll.lng};(S.marks[sel]=S.marks[sel]||[]).push(m);save();setMode(null);editMark(m.id,true)}
+ else if(mode==='boundary'||mode==='drive'){draft.push([ll.lat,ll.lng]);drawDraft()}
+ else if(mode==='move'){const sp=S.spots.find(x=>x.id===moveId);if(sp){sp.lat=ll.lat;sp.lng=ll.lng;sp.terr=null;save();fetchTerrain(sp);toast(sp.name+' moved')}setMode(null);refresh()}
+ else if(mode==='setprop'){}
+}
+function drawDraft(){grp.draft.clearLayers();const isB=mode==='boundary';if(draft.length)L.polyline(draft.concat(isB&&draft.length>2?[draft[0]]:[]),{color:isB?'#ffe23a':'#ff9f1a',dashArray:'6 6',weight:3}).addTo(grp.draft);draft.forEach(p=>L.circleMarker(p,{radius:5,color:'#ffe23a',fillOpacity:1}).addTo(grp.draft));$('#modetxt').textContent=isB?`Tap the corners of your property (${draft.length} so far)`:draft.length?`Keep tapping the drivers' path, ending where the standers are (${draft.length} points)`:'Tap where the drivers START';const u=$('#modeUndo');if(u)u.disabled=!draft.length}
+function setMode(m){mode=m;document.querySelectorAll('#tools [data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+ const txt={stand:'Tap the map where the stand is',area:'Tap the middle of a bedding area, food source, sanctuary or water',mark:`Tap to drop a mark for ${niceDate(sel,true)}`,boundary:'Tap the corners of your property',drive:'Tap where the drivers START',move:'Tap the map where this stand really is'};
+ $('#modebar').classList.toggle('hidden',!m);$('#modetxt').textContent=txt[m]||'';const dm=m==='boundary'||m==='drive';$('#modeDone').textContent=dm?'Finish':'Cancel';
+ $('#modeUndo').classList.toggle('hidden',!dm);$('#modeClear').classList.toggle('hidden',!dm);
+ if(m==='boundary'){draft=(S.prop?.boundary||[]).map(p=>[...p]);drawDraft()}else if(m==='drive'){draft=[];drawDraft()}else{grp.draft.clearLayers()}}
+$('#modeUndo').onclick=e=>{e.stopPropagation();if(!draft.length){toast('Nothing to undo');return}draft.pop();drawDraft()};
+$('#modeClear').onclick=e=>{e.stopPropagation();draft=[];drawDraft();toast(mode==='drive'?'Cleared — tap where the drivers start':'Boundary cleared — tap the first corner')};
+$('#modeDone').onclick=()=>{if(mode==='drive'){if(draft.length>=2){const dv={id:uid(),name:'Drive '+(S.drives.length+1),pts:draft.slice(),notes:''};S.drives.push(dv);save();setMode(null);refresh();editDrive(dv.id,true)}else{if(draft.length)toast('A drive needs at least 2 points');setMode(null)}return}if(mode==='boundary'){if(draft.length>=3){S.prop.boundary=draft;save();toast('Boundary saved')}else if(!draft.length&&S.prop.boundary){delete S.prop.boundary;save();toast('Boundary removed')}else if(draft.length)toast('Need at least 3 corners — boundary not changed')}setMode(null);drawMap()};
+document.querySelectorAll('#tools [data-mode]').forEach(b=>b.onclick=()=>{$('#addMenu').classList.add('hidden');setMode(mode===b.dataset.mode?null:b.dataset.mode)});
+const pop=(btn,el)=>{btn.onclick=e=>{e.stopPropagation();const open=el.classList.contains('hidden');document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));el.classList.toggle('hidden',!open);btn.setAttribute('aria-expanded',open)}};
+pop($('#btnAdd'),$('#addMenu'));pop($('#btnLayers'),$('#layersPop'));
+document.addEventListener('click',e=>{if(!e.target.closest('.menu,#btnAdd,#btnLayers'))document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'))});
+$('#btnFull').onclick=()=>{const w=document.querySelector('.mapwrap');w.classList.toggle('full');setTimeout(()=>map.invalidateSize(),60);if(w.classList.contains('full'))w.scrollIntoView({block:'start'})};
+let showBnd=LS.get('bnd',false);$('#btnBnd').classList.toggle('on',showBnd);$('#btnBnd').onclick=()=>{showBnd=!showBnd;LS.set('bnd',showBnd);$('#btnBnd').classList.toggle('on',showBnd);$('#btnBnd').setAttribute('aria-pressed',showBnd);drawMap()};
+let cones=LS.get('cones',false);$('#btnCones').classList.toggle('on',cones);$('#btnCones').onclick=()=>{cones=!cones;LS.set('cones',cones);$('#btnCones').classList.toggle('on',cones);$('#btnCones').setAttribute('aria-pressed',cones);drawMap()};
+$('#btnParcels').onclick=()=>{const on=!map.hasLayer(layers.parcels);on?layers.parcels.addTo(map):map.removeLayer(layers.parcels);LS.set('parcels',on);$('#btnParcels').classList.toggle('on',on);$('#btnParcels').setAttribute('aria-pressed',on);if(on&&map.getZoom()<15)toast('Zoom in to see property lines')};
+$('#layerSeg').onclick=e=>{const l=e.target.dataset.l;if(!l)return;[layers.sat,layers.topo].forEach(x=>map.removeLayer(x));layers[l].addTo(map);layers[l].bringToBack?.();document.querySelectorAll('#layerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l===l))};
+$('#perSeg').onclick=e=>{const p=e.target.dataset.p;if(!p)return;per=p;document.querySelectorAll('#perSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));drawMap()};
+$('#btnLocate').onclick=()=>{if(!navigator.geolocation){toast('Location not available here');return}navigator.geolocation.getCurrentPosition(p=>{grp.me.clearLayers();const ll=[p.coords.latitude,p.coords.longitude];L.circleMarker(ll,{radius:8,color:'#fff',weight:2,fillColor:'#4aa8ff',fillOpacity:1}).addTo(grp.me);L.circle(ll,{radius:p.coords.accuracy,color:'#4aa8ff',weight:1,fillOpacity:.1}).addTo(grp.me);map.setView(ll,Math.max(map.getZoom(),17))},()=>toast('Could not get your location'),{enableHighAccuracy:true,timeout:10000})};
+
+/* ---------- tap to select, tap again for details, hold to move ---------- */
+let selId=null,justDragged=false,lastMove=null;
+function holdMove(m,obj,label,open,after){
+ m.on('click',e=>{L.DomEvent.stop(e);if(justDragged){justDragged=false;return}if(mode)return;
+  if(selId===obj.id){selId=null;drawMap();open()}else{selId=obj.id;drawMap();toast(`${label}: tap again for details, or press and hold to move it`)}});
+ m.on('add',()=>{const el=m.getElement();if(!el)return;let timer=null,sx=0,sy=0;
+  el.addEventListener('pointerdown',ev=>{if(selId!==obj.id||mode)return;sx=ev.clientX;sy=ev.clientY;clearTimeout(timer);
+   timer=setTimeout(()=>{timer=null;startDrag(ev)},650)});
+  const cancel=ev=>{if(timer&&(ev.type!=='pointermove'||Math.hypot(ev.clientX-sx,ev.clientY-sy)>10)){clearTimeout(timer);timer=null}};
+  el.addEventListener('pointerup',cancel);el.addEventListener('pointercancel',cancel);el.addEventListener('pointermove',cancel);
+  function startDrag(ev0){const prev={lat:obj.lat,lng:obj.lng};map.dragging.disable();el.classList.add('dragging');navigator.vibrate?.(40);toast('Now slide your finger to move it');
+   const mv=ev=>{ev.preventDefault();const ll=map.mouseEventToLatLng(ev);m.setLatLng(ll)};
+   const up=()=>{document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',up);map.dragging.enable();justDragged=true;setTimeout(()=>justDragged=false,400);
+    const ll=m.getLatLng();if(dist(prev,{lat:ll.lat,lng:ll.lng})<1){drawMap();return}
+    obj.lat=ll.lat;obj.lng=ll.lng;save();after&&after();lastMove={obj,prev,after};selId=null;refresh();undoToast(`${label} moved.`)};
+   document.addEventListener('pointermove',mv,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up)}})}
+let undoT;function undoToast(msg){const t=$('#toast');t.innerHTML=`${esc(msg)} <button class="btn" id="undoBtn" style="min-height:36px;margin-left:8px">Undo</button>`;t.classList.add('show');t.style.pointerEvents='auto';clearTimeout(undoT);clearTimeout(toastT);
+ $('#undoBtn').onclick=()=>{if(lastMove){lastMove.obj.lat=lastMove.prev.lat;lastMove.obj.lng=lastMove.prev.lng;save();lastMove.after&&lastMove.after();lastMove=null;refresh()}t.classList.remove('show');t.style.pointerEvents='none';toast('Put back')};
+ undoT=setTimeout(()=>{t.classList.remove('show');t.style.pointerEvents='none'},8000)}
+function seedFor(obj){const pool=[...SEED.spots,...SEED.areas];return pool.find(x=>x.name===obj.name)}
+function drawMap(){if(!map)return;Object.values(grp).forEach(g=>g!==grp.me&&g!==grp.draft&&g.clearLayers());
+ if(showBnd&&S.prop?.boundary?.length>2)L.polygon(S.prop.boundary,{color:'#ffe23a',weight:3.5,fill:false,interactive:false}).addTo(grp.bound);
+ (S.lines||[]).forEach(ln=>{const pl=L.polyline(ln.pts,{color:'#38e1f0',weight:3,opacity:.9}).addTo(grp.lines);pl.bindTooltip(esc(ln.name||'Line'),{sticky:true});pl.on('click',()=>{if(mode)return;openSheet(`<h2>${esc(ln.name||'Line')}</h2><p class="note">An imported line (trail, creek, drag route…). It shows on the map but doesn't change scores.</p><div class="row" style="margin-top:14px"><button class="btn" id="lnV">Make this a drive</button><button class="btn ghost" id="lnC">Close</button><span style="flex:1"></span><button class="btn danger" id="lnD">Delete line</button></div>`,()=>{$('#lnC').onclick=closeSheet;$('#lnV').onclick=()=>{S.drives=S.drives||[];const dv={id:uid(),name:(ln.name||'Drive').replace(/^Line/,'Drive'),pts:ln.pts,notes:''};S.drives.push(dv);S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh();editDrive(dv.id,true)};$('#lnD').onclick=()=>confirmBox('Delete this line?',()=>{S.lines=S.lines.filter(x=>x.id!==ln.id);save();refresh()})})})});
+ const ev=EV[sel];
+ drawDrives(ev);
+ S.areas.forEach(a=>{const t=ATYPES[a.atype];const m=L.marker([a.lat,a.lng],{icon:L.divIcon({className:'',html:`<span class="area ${selId===a.id?'selm':''}" style="background:${t.c}">${esc(t.l+' '+(a.name||t.n.split(' ')[0]))}</span>`,iconAnchor:[14,12]})}).addTo(grp.areas);
+  holdMove(m,a,a.name||t.n,()=>editArea(a.id))});
+ S.spots.forEach(sp=>{const r=ev?.spots.find(x=>x.sp.id===sp.id)?.[per];const v=r?r.odds:null,c=v==null?'#9aa38f':v>=70?'#7cc44a':v>=50?'#e5b53a':'#e5553f';
+  if(r&&ev&&cones){const w=ev.w[per];if(w.wind>=2.5){const len=clamp(120+w.wind*12,140,380),pts=[[sp.lat,sp.lng]];for(let k=-22;k<=22;k+=11){const q=dest(sp,r.scent+k,len);pts.push([q.lat,q.lng])}L.polygon(pts,{stroke:false,fillColor:r.bad?'#e5553f':'#ffffff',fillOpacity:r.bad?.32:.16,interactive:false}).addTo(grp.cones)}}
+  const best=ev&&ev[per].best?.sp.id===sp.id;
+  const pc=best?'#ff6b1a':r&&r.bad?'#8d978a':'#2fb8bd';
+  const m=L.marker([sp.lat,sp.lng],{zIndexOffset:best||selId===sp.id?1000:0,icon:L.divIcon({className:'',html:`<div class="spin ${best?'best':''} ${selId===sp.id?'selm':''}"><div class="pin" style="background:${pc};${best?'outline:3px solid #fff;':''}"><b>${best?'<span style="font-size:18px">&#9733;</span>':'<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#111\" stroke-width=\"2.4\"><path d=\"M7 4h10v6H7zM8 10l-2 11M16 10l2 11M7 15h10\"/></svg>'}</b></div><span class="plab">${esc(sp.name)}${best?' &#9733;':''}</span></div>`,iconSize:[34,34],iconAnchor:[17,34]})}).addTo(grp.spots);
+  holdMove(m,sp,sp.name,()=>editSpot(sp.id),()=>{sp.terr=null;fetchTerrain(sp)})});
+ (S.marks[sel]||[]).forEach(mk=>{const t=MTYPES[mk.mtype]||MTYPES.note;const m=L.marker([mk.lat,mk.lng],{icon:L.divIcon({className:'',html:`<div class="mk ${selId===mk.id?'selm':''}" style="background:${t.c}"><b>${t.l}</b></div>`,iconSize:[24,24],iconAnchor:[12,12]})}).addTo(grp.marks);
+  if(mk.text)m.bindTooltip(esc(mk.text),{direction:'top'});holdMove(m,mk,MTYPES[mk.mtype]?.n||'Mark',()=>editMark(mk.id))});
+ const w=ev?.w[per];$('#windchip').innerHTML=w?`<span style="color:var(--blaze)">${arrow(w.dir)}</span><b>${cmp(w.dir)} ${Math.round(w.wind)} mph</b><span class="note">${Math.round(w.temp)}°F</span>`:'<span class="note">No forecast for this day</span>';
+}
+
+/* ---------- drives ---------- */
+const driveLen=pts=>{let d=0;for(let i=1;i<pts.length;i++)d+=dist({lat:pts[i-1][0],lng:pts[i-1][1]},{lat:pts[i][0],lng:pts[i][1]});return d};
+const driveDir=dv=>{const a=dv.pts[0],b=dv.pts[dv.pts.length-1];return brg({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})};
+function driveGeom(dv){let vx=0,vy=0;for(let i=1;i<dv.pts.length;i++){const a={lat:dv.pts[i-1][0],lng:dv.pts[i-1][1]},b={lat:dv.pts[i][0],lng:dv.pts[i][1]},d=dist(a,b),bb=rad(brg(a,b));vx+=Math.sin(bb)*d;vy+=Math.cos(bb)*d}
+ const len=driveLen(dv.pts);return{dir:(deg(Math.atan2(vx,vy))+360)%360,straight:Math.hypot(vx,vy)/(len||1)}}
+const nearStands=(p,r)=>S.spots.map(s=>({s,d:dist(s,{lat:p[0],lng:p[1]})})).filter(x=>x.d<r).sort((a,b)=>a.d-b.d).map(x=>x.s);
+function flankStands(dv,scent){const out=[];for(const s of S.spots){let best=1e9,bp=null;for(const p of dv.pts){const d=dist(s,{lat:p[0],lng:p[1]});if(d<best){best=d;bp=p}}
+ if(best>40&&best<300&&angDiff(brg({lat:bp[0],lng:bp[1]},s),scent)<60)out.push({s,best})}return out.sort((a,b)=>a.best-b.best).slice(0,2).map(x=>x.s.name)}
+const nameList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0];
+function driveCheck(dv,w){if(!w)return null;const g=driveGeom(dv);
+ if(g.straight<.35)return{v:'ok',score:1,t:"This drive loops back on itself, so the app can't tell which way deer get pushed. Redraw it as a line from where the drivers start to where the standers wait."};
+ const dir=g.dir,scent=(w.dir+180)%360,d=angDiff(dir,scent),endN=nearStands(dv.pts[dv.pts.length-1],200).slice(0,2).map(s=>s.name),endTxt=endN.length?nameList(endN):'the standers at the end';
+ if(w.wind<2.5)return{v:'ok',score:2,t:`Almost no wind, so scent just hangs. The drive works either way. Keep drivers slow and quiet so deer sneak toward ${endTxt}.`};
+ if(d<50)return{v:'good',score:3,t:`Good: the ${cmp(w.dir)} wind is at the drivers' backs. Their scent nudges deer ahead toward ${endTxt}, and the standers there are downwind, so the deer can't smell them.`};
+ if(d<130){const rel=((scent-dir)%360+360)%360,side=rel<180?'right':'left',fl=flankStands(dv,scent);
+  return{v:'ok',score:2,t:`Crosswind: the ${cmp(w.dir)} wind blows toward the drivers' ${side} side as they walk. Pushed deer often slip out downwind, so ${fl.length?`put a stander at ${nameList(fl)} on that side`:`put an extra stander on the drivers' ${side} side`}.`}}
+ return{v:'bad',score:0,t:`Poor: the ${cmp(w.dir)} wind blows into the drivers' faces, so it carries scent from ${endTxt} back to the deer. Tap the drive and press Reverse direction to run it the other way today, or pick another drive.`}}
+const vcol=v=>v==='good'?'var(--good)':v==='ok'?'var(--mid)':'var(--bad)';
+function drawDrives(ev){(S.drives||[]).forEach(dv=>{const w=ev?.w[per],ck=driveCheck(dv,w);const c=ck?{good:'#7cc44a',ok:'#e5b53a',bad:'#e5553f'}[ck.v]:'#ff9f1a';
+ const pl=L.polyline(dv.pts,{color:c,weight:4,dashArray:'10 7'}).addTo(grp.lines);pl.bindTooltip(esc(dv.name)+(ck?' — '+({good:'good wind',ok:'crosswind',bad:'bad wind'}[ck.v]):''),{sticky:true});pl.on('click',()=>{if(!mode)editDrive(dv.id)});
+ let acc=0,next=60;for(let i=1;i<dv.pts.length;i++){const a={lat:dv.pts[i-1][0],lng:dv.pts[i-1][1]},b={lat:dv.pts[i][0],lng:dv.pts[i][1]},seg=dist(a,b),bb=brg(a,b);
+  while(acc+seg>=next){const q=dest(a,bb,next-acc);L.marker([q.lat,q.lng],{interactive:false,icon:L.divIcon({className:'',html:`<svg width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${bb}deg);filter:drop-shadow(0 1px 2px #000)"><path d="M12 3l7 14-7-4-7 4z" fill="${c}" stroke="#111" stroke-width="1"/></svg>`,iconSize:[22,22],iconAnchor:[11,11]})}).addTo(grp.lines);next+=140}acc+=seg}
+ const st=dv.pts[0],en=dv.pts[dv.pts.length-1];
+ L.marker(st,{icon:L.divIcon({className:'',html:`<span class="area" style="background:${c}">Drivers start</span>`,iconAnchor:[40,12]})}).addTo(grp.lines).on('click',()=>editDrive(dv.id));
+ L.marker(en,{icon:L.divIcon({className:'',html:`<span class="area" style="background:#fff">Standers</span>`,iconAnchor:[30,12]})}).addTo(grp.lines).on('click',()=>editDrive(dv.id))})}
+function editDrive(id,isNew){const dv=S.drives.find(x=>x.id===id);if(!dv)return;const ev=EV[sel];
+ const ck=k=>{const c=ev?driveCheck(dv,ev.w[k]):null;return c?`<li><span class="pts" style="color:${vcol(c.v)}">${k==='am'?'AM':'PM'}</span><span>${esc(c.t)}</span></li>`:''};
+ openSheet(`<h2>${isNew?'New drive':esc(dv.name)}</h2>
+ <p class="note">Drivers walk ${cmp(driveDir(dv))} for about ${Math.round(driveLen(dv.pts)*1.0936)} yards. Arrows on the map show the way.</p>
+ <label class="f" for="dName">Name</label><input type="text" id="dName" value="${esc(dv.name)}">
+ <label class="f" for="dNotes">Notes (who drives, where standers sit)</label><textarea id="dNotes">${esc(dv.notes||'')}</textarea>
+ ${ev?`<h3 style="margin-top:16px">Wind check for ${esc(niceDate(sel,true))}</h3><ul class="facts">${ck('am')}${ck('pm')}</ul>`:''}
+ <div class="row" style="margin-top:16px"><button class="btn" id="dSave">Save</button><button class="btn ghost" id="dRev">Reverse direction</button><button class="btn ghost" id="dCancel">Cancel</button><span style="flex:1"></span><button class="btn danger" id="dDel">Delete</button></div>`,()=>{
+  const keep=()=>{dv.name=$('#dName').value.trim()||dv.name;dv.notes=$('#dNotes').value};
+  $('#dSave').onclick=()=>{keep();save();closeSheet();refresh()};$('#dCancel').onclick=closeSheet;
+  $('#dRev').onclick=()=>{keep();dv.pts.reverse();save();refresh();editDrive(id);toast('Drive reversed')};
+  $('#dDel').onclick=()=>confirmBox(`Delete ${esc(dv.name)}?`,()=>{S.drives=S.drives.filter(x=>x.id!==id);save();refresh()})})}
+
+/* ---------- terrain from elevation ---------- */
+async function fetchTerrain(sp){const D=80,pts=[[0,0],[0,D],[D,0],[0,-D],[-D,0],[D*.7,D*.7],[-D*.7,D*.7],[D*.7,-D*.7],[-D*.7,-D*.7]];
+ const ll=pts.map(([n,e])=>({lat:sp.lat+n/111320,lng:sp.lng+e/(111320*Math.cos(rad(sp.lat)))}));
+ try{const r=await fetch('https://api.open-meteo.com/v1/elevation?latitude='+ll.map(p=>p.lat.toFixed(6)).join(',')+'&longitude='+ll.map(p=>p.lng.toFixed(6)).join(','));const j=await r.json();const z=j.elevation;if(!z||z.length<9)return;
+  const [c,N,E,Sx,W]=z,mean=z.slice(1).reduce((a,b)=>a+b,0)/8,rel=c-mean;const dzx=(E-W)/(2*D),dzy=(N-Sx)/(2*D);const slope=deg(Math.atan(Math.hypot(dzx,dzy)));const aspect=(deg(Math.atan2(-dzx,-dzy))+360)%360;
+  const cls=rel>2?'high':rel<-2?'low':slope>8?'side':'flat';
+  sp.terr={elev:Math.round(c*3.281),rel:Math.round(rel*3.281),slope:Math.round(slope),aspect:Math.round(aspect),cls};save();refresh()}catch(e){}}
+const terrTxt=t=>t?`${{high:'High ground / ridge',low:'Low spot / draw',side:'Side-hill',flat:'Flat'}[t.cls]} · ${t.elev} ft · ${t.rel>0?'+':''}${t.rel} ft vs. surroundings · ${t.slope}° slope facing ${cmp(t.aspect)}`:'Reading terrain…';
+
+/* ---------- sheets / editors ---------- */
+function openSheet(html,after){$('#sheetIn').innerHTML=html;$('#sheet').classList.remove('hidden');after&&after()}
+function closeSheet(){$('#sheet').classList.add('hidden');$('#sheetIn').innerHTML=''}
+$('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();setMode(null)}});
+const compassPick=(cur)=>`<div class="compass" id="cmp">${[['Auto',null],...['N','NE','E','SE','S','SW','W','NW'].map((n,i)=>[n,i*45])].map(([n,v])=>`<button type="button" data-v="${v}" class="${String(cur)===String(v)?'on':''}">${n}</button>`).join('')}</div>`;
+function editSpot(id,isNew){const sp=S.spots.find(x=>x.id===id);if(!sp)return;const ev=EV[sel];const r=ev?.spots.find(x=>x.sp.id===id);
+ openSheet(`<h2>${isNew?'New stand':esc(sp.name)}</h2>
+ <label class="f" for="eName">Name</label><input type="text" id="eName" value="${esc(sp.name)}">
+ <label class="f" for="eType">What kind of spot is it?</label><select id="eType">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}" ${sp.type===k?'selected':''}>${esc(t.n)}</option>`).join('')}</select>
+ <label class="f">Deer usually come from… <span class="note">(Auto uses your nearest food/bedding marks)</span></label>${compassPick(sp.deerFrom)}
+ <label class="f" for="eNotes">Notes</label><textarea id="eNotes" placeholder="Access route, best wind, tree, etc.">${esc(sp.notes)}</textarea>
+ <p class="note">Terrain: <span id="eTerr">${esc(terrTxt(sp.terr))}</span></p>
+ ${r?`<details><summary>Why it scores ${r.am.odds} morning / ${r.pm.odds} evening on ${niceDate(sel,true)}</summary><ul class="facts" style="margin-top:8px">${r[per].reasons.map(([p,t])=>`<li><span class="pts ${p>0?'pos':p<0?'neg':'zer'}">${p>0?'+':''}${p}</span><span>${esc(t)}</span></li>`).join('')}</ul></details>`:''}
+ <div class="row" style="margin-top:16px"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eMove">Move this pin</button>${seedFor(sp)&&dist(seedFor(sp),sp)>2?'<button class="btn ghost" id="eBack">Put back to onX spot</button>':''}<button class="btn ghost" id="eCancel">Cancel</button><span style="flex:1"></span><button class="btn danger" id="eDel">Delete</button></div>`,()=>{
+  let df=sp.deerFrom;$('#cmp').onclick=e=>{const b=e.target.closest('button');if(!b)return;df=b.dataset.v==='null'?null:+b.dataset.v;document.querySelectorAll('#cmp button').forEach(x=>x.classList.toggle('on',x===b))};
+  $('#eSave').onclick=()=>{sp.name=$('#eName').value.trim()||sp.name;sp.type=$('#eType').value;sp.deerFrom=df;sp.notes=$('#eNotes').value;save();closeSheet();refresh()};
+  if($('#eBack'))$('#eBack').onclick=()=>{const o=seedFor(sp);sp.lat=o.lat;sp.lng=o.lng;sp.terr=null;save();fetchTerrain(sp);closeSheet();refresh();toast(sp.name+' put back')};
+  $('#eMove').onclick=()=>{sp.name=$('#eName').value.trim()||sp.name;sp.type=$('#eType').value;sp.deerFrom=df;sp.notes=$('#eNotes').value;save();closeSheet();moveId=sp.id;setMode('move');$('#modetxt').textContent=`Tap the map where ${sp.name} really is`};
+  $('#eCancel').onclick=closeSheet;$('#eDel').onclick=()=>confirmBox(`Delete ${esc(sp.name)}?`,()=>{S.spots=S.spots.filter(x=>x.id!==id);save();refresh()})})}
+function editArea(id,isNew){const a=S.areas.find(x=>x.id===id);if(!a)return;
+ openSheet(`<h2>${isNew?'New deer area':'Deer area'}</h2>
+ <label class="f" for="aType">Type</label><select id="aType">${Object.entries(ATYPES).map(([k,t])=>`<option value="${k}" ${a.atype===k?'selected':''}>${t.n}</option>`).join('')}</select>
+ <label class="f" for="aName">Name (optional)</label><input type="text" id="aName" value="${esc(a.name)}" placeholder="e.g. Laurel thicket, white oaks">
+ <p class="note">The app keeps your scent from blowing into bedding and sanctuary areas, and uses food and bedding to guess which way deer come from.</p>
+ <div class="row" style="margin-top:16px"><button class="btn" id="aSave">Save</button>${seedFor(a)&&dist(seedFor(a),a)>2?'<button class="btn ghost" id="aBack">Put back to onX spot</button>':''}<button class="btn ghost" id="aCancel">Cancel</button><span style="flex:1"></span><button class="btn danger" id="aDel">Delete</button></div>`,()=>{
+  if($('#aBack'))$('#aBack').onclick=()=>{const o=seedFor(a);a.lat=o.lat;a.lng=o.lng;save();closeSheet();refresh();toast('Put back')};
+  $('#aSave').onclick=()=>{a.atype=$('#aType').value;a.name=$('#aName').value.trim();save();closeSheet();refresh()};$('#aCancel').onclick=closeSheet;
+  $('#aDel').onclick=()=>confirmBox('Delete this area?',()=>{S.areas=S.areas.filter(x=>x.id!==id);save();refresh()})})}
+function editMark(id,isNew){const L0=S.marks[sel]||[];const m=L0.find(x=>x.id===id);if(!m)return;
+ openSheet(`<h2>${isNew?'New mark':'Mark'} · ${niceDate(sel,true)}</h2>
+ <label class="f" for="mType">Type</label><select id="mType">${Object.entries(MTYPES).map(([k,t])=>`<option value="${k}" ${m.mtype===k?'selected':''}>${t.n}</option>`).join('')}</select>
+ <label class="f" for="mText">Note</label><textarea id="mText" placeholder="8-pointer heading NE at 7:40">${esc(m.text)}</textarea>
+ <div class="row" style="margin-top:16px"><button class="btn" id="mSave">Save</button><button class="btn ghost" id="mCancel">Cancel</button><span style="flex:1"></span><button class="btn danger" id="mDel">Delete</button></div>`,()=>{
+  $('#mSave').onclick=()=>{m.mtype=$('#mType').value;m.text=$('#mText').value;save();closeSheet();refresh()};$('#mCancel').onclick=closeSheet;
+  $('#mDel').onclick=()=>confirmBox('Delete this mark?',()=>{S.marks[sel]=L0.filter(x=>x.id!==id);save();refresh()})})}
+function confirmBox(q,yes){openSheet(`<h2>${q}</h2><p class="note">This can't be undone.</p><div class="row" style="margin-top:14px"><button class="btn danger" id="cY">Yes</button><button class="btn ghost" id="cN">Keep</button></div>`,()=>{$('#cY').onclick=()=>{closeSheet();yes()};$('#cN').onclick=closeSheet})}
+
+/* ---------- setup ---------- */
+function openSetup(){openSheet(`<h2>Property settings</h2>
+ <p class="note">This app is set up for your property just north of Glen Hope, Clearfield County.</p>
+ <label class="f" for="sName">Property name</label><input type="text" id="sName" value="${esc(S.prop?.name||HOME.name)}">
+ <div style="display:grid;gap:8px;margin-top:14px">
+ <button class="btn" id="sOnx">Import boundary and stands from onX</button>
+ <button class="btn ghost" id="sHome">Show the whole property on the map</button>
+ <button class="btn ghost" id="sSet">Weather point: use the middle of the map</button>
+ <button class="btn ghost" id="sSave">Save and close</button></div>
+ <p class="note" style="margin-top:10px">The weather point is where the forecast is pulled from. It moves to the middle of your boundary automatically when you import it.</p>`,()=>{
+  const nm=()=>{S.prop.name=$('#sName').value.trim()||HOME.name;save()};
+  $('#sOnx').onclick=()=>{nm();onxHelp()};
+  $('#sHome').onclick=()=>{nm();closeSheet();const b=S.prop.boundary;b&&b.length>2?map.fitBounds(b,{padding:[30,30]}):map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||15)};
+  $('#sSet').onclick=async()=>{nm();const c=map.getCenter();S.prop.lat=+c.lat.toFixed(5);S.prop.lng=+c.lng.toFixed(5);save();closeSheet();await loadWx(true);refresh()};
+  $('#sSave').onclick=()=>{nm();closeSheet();refresh()}})}
+
+function openMenu(){openSheet(`<h2>Menu</h2><div style="display:grid;gap:8px">
+ <button class="btn ghost" id="m1">Property settings</button><button class="btn ghost" id="m2">How it picks spots</button>
+ <button class="btn ghost" id="m6">Import from onX (GPX or KML file)</button><button class="btn ghost" id="m8">Put every pin back where it started</button><button class="btn ghost" id="m7">Reset pins to the onX picture</button><button class="btn ghost" id="m3">Back up my data</button><button class="btn ghost" id="m4">Restore from backup</button>
+ <button class="btn ghost" id="m5">Close</button></div><p class="note" style="margin-top:12px">Everything is saved on this device. Back up now and then so a cleared browser doesn't lose your stands and history.</p>`,()=>{
+ $('#m1').onclick=openSetup;$('#m6').onclick=onxHelp;$('#m8').onclick=()=>{let n=0;[...S.spots,...S.areas].forEach(o=>{const z=seedFor(o);if(z&&dist(z,o)>2){o.lat=z.lat;o.lng=z.lng;if(o.type){o.terr=null;fetchTerrain(o)}n++}});save();closeSheet();refresh();toast(n?`Put back ${n} pin${n===1?'':'s'}. Your names and settings are kept.`:'All pins are already in their starting spots')};$('#m7').onclick=()=>confirmBox('Replace your stands, areas and lines with the ones from the onX picture?',async()=>{applySeed(true);map.fitBounds(S.prop.boundary,{padding:[20,20]});S.spots.forEach(fetchTerrain);await loadWx(true);refresh();toast('Pins reset from the onX picture')});$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
+ $('#m3').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stand-picker-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup downloaded')};
+ $('#m4').onclick=()=>$('#importFile').click()})}
+$('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;S.lines=S.lines||[];S.drives=S.drives||[];['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
+function openHow(){openSheet(`<div class="howto"><h2>How it picks spots</h2>
+ <p>Each morning the app pulls the hourly forecast for your property and scores every stand twice: the first 3 hours after daylight, and the last 3 hours before dark. Here's what goes into it, heaviest first:</p>
+ <ol>
+ <li><b>Wind vs. where deer come from.</b> The biggest factor. If your scent blows toward where deer approach, or into a bedding or sanctuary area, the stand gets hammered. Crosswinds and in-your-face winds score best.</li>
+ <li><b>Spot type vs. season.</b> Funnels, saddles and benches peak in the rut; thick cover and escape routes peak under rifle-season pressure (saddles are known to be good on opening day); food sources take over in the late season.</li>
+ <li><b>Terrain and thermals.</b> The app reads elevation around each stand. Morning air rises, so high spots score better in the morning; evening air sinks, so low spots score better in the evening. On windy days, sheltered lee slopes get a bonus; on cold late-season days, south-facing slopes do.</li>
+ <li><b>Weather.</b> Temperature drops get the most weight (research ties temperature to buck movement more than other weather). Strong wind and steady rain cut buck movement in Penn State GPS studies. Rising or falling pressure gets a small bump because many good hunters trust it, even though studies are mixed.</li>
+ <li><b>Hunting pressure.</b> Rifle opener and weekends in rifle season favour escape routes and thick cover.</li>
+ <li><b>Moon.</b> Shown for those who like it, but weighted very lightly. Mississippi State tracked 48 GPS-collared bucks and found moon phase and position changed movement by only a few yards per hour; a Penn State study found no real effect either.</li>
+ <li><b>Drives.</b> Each drive gets a wind check. Best: wind at the drivers' backs, with standers on the downwind end (Outdoor Life's approach), so deer can't smell the standers. Some old-timers instead push deer into the wind, because deer like to travel into it, but then deer may wind the standers. The app shows the day's verdict and lets you reverse a drive.</li>
+ <li><b>Rest.</b> Stands you've logged as hunted in the last two days lose points.</li></ol>
+ <p><b>Odds</b> blends the spot score (60%) with the day's movement rating (40%). Forecasts past about 7 days are rough, so those days are marked lower confidence.</p>
+ <p class="note">Sources: Penn State Deer-Forest Study (deer.psu.edu); Mississippi State Deer Lab lunar study; MeatEater / Wired to Hunt on wind, temperature and pressure; onX and American Hunter on thermals; American Hunter on saddles in rifle season. Weather: Open-Meteo. Maps: Esri, USGS.</p>
+ <button class="btn" id="hOk">Close</button></div>`,()=>$('#hOk').onclick=closeSheet)}
+$('#btnMenu').onclick=openMenu;
+$('#btnRefresh').onclick=async()=>{await loadWx(true);refresh()};
+
+/* ---------- import from onX (GPX / KML) ---------- */
+$('#onxFile')||document.body.insertAdjacentHTML('beforeend','<input type="file" id="onxFile" accept=".gpx,.kml,application/gpx+xml,application/vnd.google-earth.kml+xml,application/xml,text/xml" class="hidden">');
+function onxHelp(){openSheet(`<div class="howto"><h2>Import from onX</h2>
+ <p><b>First, save your onX pins and boundary as a file (on your iPhone):</b></p>
+ <ol><li>Open <b>onX Hunt</b>.</li><li>Tap <b>My Content</b> at the bottom.</li><li>Tap <b>Select</b> at the top.</li><li>Tap the box next to your boundary, every stand, and anything else you want. (Tap <b>Select All</b> if you see it.)</li><li>On the row of buttons at the bottom, swipe left and tap <b>Export</b>.</li><li>Tap <b>Save to Files</b>, then tap <b>Save</b>.</li></ol>
+ <p><b>Then bring it in here:</b></p>
+ <ol><li>Tap the orange <b>Choose file</b> button below.</li><li>Tap <b>Browse</b> (or <b>Recents</b>) and tap the file you just saved.</li><li>Check the list and tap <b>Import</b>.</li></ol>
+ <div class="row" style="margin-top:14px"><button class="btn" id="oPick">Choose file</button><button class="btn ghost" id="oC">Cancel</button></div></div>`,()=>{$('#oPick').onclick=()=>$('#onxFile').click();$('#oC').onclick=closeSheet})}
+const guessKind=(n,sym)=>{const t=(n+' '+sym).toLowerCase();if(/stand|tower|shack|blind|ladder|tree ?stand|box|seat|hang/.test(t))return 'stand';if(/bed/.test(t))return 'bedding';if(/sanctuary/.test(t))return 'sanctuary';if(/food|plot|oak|acorn|corn|feed|apple|clover|bean/.test(t))return 'food';if(/water|creek|pond|spring|seep|drink/.test(t))return 'water';if(/bulldozer|dozer|gate|park|truck|camp|cabin|house|rub|scrape|track|sign|turkey|buck|doe|deer|camera|\bcam\b|shed|blood|hit|kill|^waypoint|^\d/.test(t))return 'skip';return n.trim()?'stand':'skip'};
+const guessType=n=>{const t=n.toLowerCase();return /saddle/.test(t)?'saddle':/bench/.test(t)?'bench':/funnel|pinch/.test(t)?'funnel':/creek|crossing|ditch/.test(t)?'creek':/top|ridge|point|knob|knoll/.test(t)?'ridgepoint':/power ?line|field|clearing|cut|meadow/.test(t)?'field':/plot|oak|food|corn|apple/.test(t)?'food':/thick|laurel|swamp|cutover|clear ?cut/.test(t)?'thick':/bed/.test(t)?'bedding':/trail|road/.test(t)?'trail':'other'};
+function ringArea(pts){let a=0;for(let i=0;i<pts.length;i++){const[p1,q1]=pts[i],[p2,q2]=pts[(i+1)%pts.length];a+=(q1*Math.cos(rad(p1)))*p2-(q2*Math.cos(rad(p2)))*p1}return Math.abs(a/2)}
+function parseGeo(text){const x=new DOMParser().parseFromString(text,'application/xml');if(x.querySelector('parsererror'))throw new Error('bad file');
+ const tx=(el,sel)=>{const n=el.getElementsByTagName(sel)[0];return n?n.textContent.trim():''};const pts=[],shapes=[];
+ for(const w of x.getElementsByTagName('wpt'))pts.push({name:tx(w,'name')||'Waypoint',sym:tx(w,'sym')+' '+tx(w,'type'),lat:+w.getAttribute('lat'),lng:+w.getAttribute('lon')});
+ for(const t of [...x.getElementsByTagName('trk'),...x.getElementsByTagName('rte')]){const c=[...t.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]);if(c.length>1)shapes.push({name:tx(t,'name')||'Line',pts:c,poly:false})}
+ for(const pm of x.getElementsByTagName('Placemark')){const name=tx(pm,'name')||'Placemark',sym=tx(pm,'styleUrl');
+  const parse=s=>s.trim().split(/\s+/).map(c=>c.split(',').map(Number)).filter(c=>c.length>=2&&!isNaN(c[0])).map(c=>[c[1],c[0]]);
+  for(const p of pm.getElementsByTagName('Point')){const c=parse(tx(p,'coordinates'));if(c[0])pts.push({name,sym,lat:c[0][0],lng:c[0][1]})}
+  for(const p of pm.getElementsByTagName('Polygon')){const ob=p.getElementsByTagName('outerBoundaryIs')[0]||p;const c=parse(tx(ob,'coordinates'));if(c.length>2)shapes.push({name,pts:c,poly:true})}
+  for(const l of pm.getElementsByTagName('LineString')){const c=parse(tx(l,'coordinates'));if(c.length>1)shapes.push({name,pts:c,poly:false})}}
+ shapes.forEach(s=>{const a=s.pts[0],b=s.pts[s.pts.length-1];s.closed=s.poly||(s.pts.length>3&&dist({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})<60);s.area=s.closed?ringArea(s.pts):0});
+ return{pts:pts.filter(p=>isFinite(p.lat)&&isFinite(p.lng)),shapes}}
+const thin=(pts,max=600)=>{if(pts.length<=max)return pts;const k=Math.ceil(pts.length/max);return pts.filter((_,i)=>i%k===0)};
+$('#onxFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let g;try{g=parseGeo(await f.text())}catch(x){toast('That file could not be read — export it from onX as GPX or KML');return}
+ if(!g.pts.length&&!g.shapes.length){toast('No pins or shapes found in that file');return}
+ const closed=g.shapes.filter(s=>s.closed).sort((a,b)=>b.area-a.area);const bIdx=closed.length?g.shapes.indexOf(closed[0]):-1;
+ const opts=[['stand','Stand'],['bedding','Bedding area'],['food','Food'],['water','Water'],['sanctuary','Sanctuary'],['skip','Skip']];
+ openSheet(`<h2>Found ${g.pts.length} pin${g.pts.length===1?'':'s'} and ${g.shapes.length} shape${g.shapes.length===1?'':'s'}</h2>
+ <p class="note">Check what each pin is. Named pins default to Stand; trail cams, sign, gates and the like default to Skip. Change any that are wrong.</p>
+ <table><tbody>${g.pts.map((p,i)=>`<tr><td>${esc(p.name)}</td><td style="width:46%"><select data-i="${i}" aria-label="What is ${esc(p.name)}">${opts.map(([v,l])=>`<option value="${v}" ${guessKind(p.name,p.sym)===v?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
+ ${g.shapes.length?`<h3>Shapes and lines</h3><p class="note">Pick <b>Drive</b> for deer-drive routes. The direction you drew it in onX is the way the drivers walk (you can reverse it later).</p><table><tbody>${g.shapes.map((sh,i)=>`<tr><td>${esc(sh.name)}<div class="note">${sh.closed?'closed shape':'line'} · ${Math.round(driveLen(sh.pts)*1.0936)} yd</div></td><td style="width:46%"><select data-s="${i}" aria-label="What is ${esc(sh.name)}">${[['boundary','Property boundary'],['drive','Drive'],['line','Trail / other line'],['skip','Skip']].map(([v,l])=>`<option value="${v}" ${(i===bIdx?'boundary':/drive|push|dog/i.test(sh.name)?'drive':'line')===v?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`:''}
+ <label class="f" for="oM">What should happen to what's already on this map?</label><select id="oM"><option value="add">Keep it and add these</option><option value="replace" ${S.spots.length+S.areas.length?'':'selected'}>Replace my stands, areas, lines and drives with these</option></select>
+ <div class="row" style="margin-top:16px"><button class="btn" id="oGo">Import</button><button class="btn ghost" id="oX">Cancel</button></div>`,()=>{
+  $('#oX').onclick=closeSheet;
+  $('#oGo').onclick=async()=>{const repl=$('#oM').value==='replace';if(repl){S.spots=[];S.areas=[];S.lines=[]}S.lines=S.lines||[];
+   let ns=0,na=0;document.querySelectorAll('#sheetIn select[data-i]').forEach(sel=>{const p=g.pts[+sel.dataset.i],k=sel.value;if(k==='skip')return;
+    if(k==='stand'){S.spots.push({id:uid(),name:p.name,type:guessType(p.name),lat:p.lat,lng:p.lng,deerFrom:null,notes:'Imported from onX',terr:null});ns++}
+    else{S.areas.push({id:uid(),atype:k,name:p.name,lat:p.lat,lng:p.lng});na++}});
+   S.drives=S.drives||[];if(repl)S.drives=[];let bi=-1,nd=0;const sv=[...document.querySelectorAll('#sheetIn select[data-s]')].map(x=>x.value);
+   sv.forEach((v,i)=>{if(v==='boundary'&&(bi<0||g.shapes[i].area>g.shapes[bi].area))bi=i});
+   g.shapes.forEach((sh,i)=>{const v=sv[i];if(i===bi||v==='skip')return;if(v==='drive'){S.drives.push({id:uid(),name:sh.name,pts:thin(sh.pts,300),notes:'Imported from onX'});nd++}else S.lines.push({id:uid(),name:sh.name,pts:thin(sh.pts)})});
+   let center=null;
+   if(bi>=0){const b=thin(g.shapes[bi].pts);const ring=dist({lat:b[0][0],lng:b[0][1]},{lat:b[b.length-1][0],lng:b[b.length-1][1]})<60?b.slice(0,-1):b;
+    const lat=ring.reduce((a,p)=>a+p[0],0)/ring.length,lng=ring.reduce((a,p)=>a+p[1],0)/ring.length;center={lat,lng};
+    S.prop={...(S.prop||{name:'Glen Hope property'}),boundary:ring,lat:+lat.toFixed(5),lng:+lng.toFixed(5)}}
+   else if(!S.prop&&(S.spots.length||S.areas.length)){const all=[...S.spots,...S.areas];center={lat:all.reduce((a,p)=>a+p.lat,0)/all.length,lng:all.reduce((a,p)=>a+p.lng,0)/all.length};S.prop={name:'Glen Hope property',lat:+center.lat.toFixed(5),lng:+center.lng.toFixed(5)}}
+   save();closeSheet();
+   const fitPts=[...(S.prop?.boundary||[]),...S.spots.map(s=>[s.lat,s.lng])];if(fitPts.length)map.fitBounds(fitPts,{padding:[30,30],maxZoom:17});
+   if(S.prop)S.prop.zoom=map.getZoom();save();
+   S.spots.filter(s=>!s.terr).forEach(fetchTerrain);await loadWx(true);refresh();
+   openSheet(`<h2>Imported</h2><p>Added ${ns} stand${ns===1?'':'s'}, ${na} deer area${na===1?'':'s'}${nd?`, ${nd} drive${nd===1?'':'s'}`:''}${bi>=0?', plus your boundary':''}.</p>
+   <p><b>One more thing, so the picks are smart:</b></p><ol><li>Tap a stand pin on the map.</li><li>Under <b>What kind of spot is it?</b>, pick the closest match (saddle, ridge point, field edge…).</li><li>Under <b>Deer usually come from…</b>, tap the direction deer walk in from.</li><li>Tap <b>Save</b>. Do this for each stand.</li></ol><button class="btn" id="iOk">Got it</button>`,()=>$('#iOk').onclick=closeSheet)}})};
+
+/* ---------- strip + panel ---------- */
+const mvWord=v=>v>=70?'Good':v>=55?'Fair':'Slow';
+function plainWhy(r){const out=[];const t=r.reasons.find(x=>x[0]>0&&/spot type/.test(x[1]));if(t){const m=t[1].match(/^(.+?): (top|strong|average|weak) spot type for (.+)$/);if(m)out.push(`${m[1].split(' /')[0].replace(/\s*\(.*\)/,'')} spots are ${m[2]==='top'?'the best':m[2]==='strong'?'good':m[2]} during ${m[3].replace('post-rut / rifle season','rifle season')}`)}
+ const w=r.reasons.find(x=>x[0]>0&&/wind/i.test(x[1]));if(w)out.push(/Perfect/.test(w[1])?'the wind blows your scent away from the deer':'the wind carries your scent off to the side');
+ const th=r.reasons.find(x=>x[0]>0&&/thermals|Lee side|South-facing|Pressured/.test(x[1]));if(th&&out.length<2)out.push(th[1].split(' — ')[1]||th[1]);
+ const s=out.join(', and ');return s?s.charAt(0).toUpperCase()+s.slice(1)+'.':''}
+function niceDate(ds,short){const d=pd(ds);return d.toLocaleDateString([], short?{weekday:'short',month:'short',day:'numeric'}:{weekday:'long',month:'long',day:'numeric'})}
+function drawStrip(){const t=today();const set=new Set([...Object.keys(S.days),...Object.keys(EV)]);const days=[...set].filter(d=>d>=addDays(t,-60)).sort();
+ if(!days.length){$('#strip').innerHTML='<span class="note">Set your property to start the forecast.</span>';return}
+ $('#strip').innerHTML=days.map(ds=>{const ev=EV[ds],sn=S.days[ds];const sc=ev?ev.score:sn?.score;const ahead=(pd(ds)-pd(t))/864e5;
+  const bestNm=ev?(ev[ev.am.score>=ev.pm.score?'am':'pm'].best?.sp.name):(sn?.bestAm||sn?.bestPm)?.name;
+  const wd=ev?ev.w[per]:null;const lab=ds===t?'Today':ahead===1?'Tomorrow':pd(ds).toLocaleDateString([], {weekday:'short',day:'numeric'});
+  return `<button class="dc ${ds===sel?'on':''} ${ds<t?'past':''} ${ahead>7?'low':''}" data-d="${ds}"><span class="dw">${esc(lab)}</span><span class="dn" style="background:${sc==null?'#666':col(sc)}">${sc==null?'–':mvWord(sc)}</span><span class="ds">${wd?`${cmp(wd.dir)} ${Math.round(wd.wind)}`:''}${ev?.moon?' '+moonSvg(ev.moon.phase,12):''}</span><span class="ds">${esc(bestNm||'')}</span></button>`}).join('');
+ const on=$('#strip .dc.on');on&&on.scrollIntoView({inline:'center',block:'nearest'})}
+$('#strip').onclick=e=>{const b=e.target.closest('.dc');if(!b)return;sel=b.dataset.d;refresh()};
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select'))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const ds=[...document.querySelectorAll('.dc')].map(b=>b.dataset.d);const i=ds.indexOf(sel)+(e.key==='ArrowRight'?1:-1);if(ds[i]){sel=ds[i];refresh()}}});
+
+function factorList(L){return `<ul class="facts">${L.map(f=>`<li><span class="pts ${f.pts>0?'pos':f.pts<0?'neg':'zer'}">${f.pts>0?'+':''}${f.pts}</span><span>${esc(f.label)}<small>${esc(f.why)}</small></span></li>`).join('')}</ul>`}
+function heroCard(ev,pk){const b=ev[pk].best,lab=pk==='am'?'Best morning sit':'Best evening sit';const w=ev.w[pk];
+ const win=pk==='am'?`${fmtH(ev.sr-.5)} – ${fmtH(ev.sr+3)}`:`${fmtH(ev.ss-3)} – ${fmtH(ev.ss+.5)}`;
+ if(!b)return `<div class="hero"><div class="big" style="background:${col(ev[pk].score)}">${ev[pk].score}</div><div class="lab">${lab} · ${win}</div><div class="nm">Movement rating</div><div class="why">Add stands to get a pick.</div></div>`;
+ const r=b[pk],top=r.reasons.find(x=>x[0]>0);
+ return `<div class="hero"><div class="big" style="background:${col(r.odds)}">${r.odds}</div><div class="lab">${lab} · ${win}</div><div class="nm">${esc(b.sp.name)}</div><div class="why">${r.bad?'<span class="warn">Every stand has bad wind — consider still-hunting or staying out. </span>':''}${esc(top?top[1]:'')} · ${cmp(w.dir)} ${Math.round(w.wind)} mph, ${Math.round(w.temp)}°F</div></div>`}
+function drawPanel(){const P=$('#panel');const t=today();
+ if(!S.prop){P.innerHTML=`<div class="empty"><h2>Let's set up your property</h2><ol><li>Press the <b>Set up property</b> button below.</li><li>Type the town your land is near and press <b>Search</b>, then tap the right town.</li><li>Zoom in on the map until your land fills the screen.</li><li>Press <b>Use the middle of the map as my property</b>.</li></ol><button class="btn" id="goSetup" style="margin-top:12px">Set up property</button></div>`;$('#goSetup').onclick=openSetup;return}
+ const ev=EV[sel],sn=S.days[sel];const ahead=Math.round((pd(sel)-pd(t))/864e5);
+ const badge=sel===t?'<span class="tag hot">Today</span>':ahead>7?'<span class="tag">Long-range · low confidence</span>':ahead>3?'<span class="tag">Forecast · medium confidence</span>':ahead>0?'<span class="tag">Forecast</span>':'<span class="tag">Saved day</span>';
+ const ph=phase(sel);let h=`<h2>${esc(niceDate(sel))}</h2><div class="tags">${badge}<span class="tag">${esc(ph.n)}</span>${ph.opener?'<span class="tag hot">Rifle opener</span>':ph.inRifle?'<span class="tag">Rifle season</span>':''}</div>`;
+ if(ev){const ans=pk=>{const b=ev[pk].best,w=ev.w[pk],win=pk==='am'?`${fmtH(ev.sr-.5)} – ${fmtH(ev.sr+3)}`:`${fmtH(ev.ss-3)} – ${fmtH(ev.ss+.5)}`,lab=pk==='am'?'This morning':'This evening';
+   const nice=sel===t?lab:(pk==='am'?'Morning':'Evening');const mv=ev[pk].score;
+   if(!b)return `<div class="ans"><div class="al">${nice}</div><div class="am">Add your stands</div><div class="as">Deer movement <span class="mv" style="background:${col(mv)}">${mvWord(mv)}</span></div></div>`;
+   const r=b[pk],alt=[...ev.spots].filter(x=>x.sp.id!==b.sp.id&&!x[pk].bad).sort((a,c)=>c[pk].odds-a[pk].odds)[0];
+   return `<div class="ans" style="border-left-color:${r.bad?'var(--bad)':'var(--blaze)'}"><div class="al">${nice} · ${win}</div><div class="am">${r.bad?'Wind is bad everywhere':`Sit at ${esc(b.sp.name)}`}</div><div class="aw">${r.bad?'Every stand has your scent blowing toward deer. Consider staying out or still-hunting.':esc(plainWhy(r))}</div><div class="as">Deer movement <span class="mv" style="background:${col(mv)}">${mvWord(mv)}</span> · Wind ${cmp(w.dir)} ${Math.round(w.wind)} mph · ${Math.round(w.temp)}°F${alt?` · Backup: ${esc(alt.sp.name)}`:''}</div></div>`};
+  h+=`<div class="answer">${ans('am')}${ans('pm')}</div>`;
+  h+=`<details class="more"><summary>Details: weather, moon, every stand and why</summary>`;
+  const m=ev.moon;h+=`<div class="cond">
+   <div class="cell"><div class="k">Morning</div><div class="v">${arrow(ev.w.am.dir,15)} ${cmp(ev.w.am.dir)} ${Math.round(ev.w.am.wind)} mph</div><div class="s">${Math.round(ev.w.am.temp)}°F · gusts ${Math.round(ev.w.am.gust)} · ${ev.w.am.precip>.02?ev.w.am.precip.toFixed(2)+'" rain':'dry'}</div></div>
+   <div class="cell"><div class="k">Evening</div><div class="v">${arrow(ev.w.pm.dir,15)} ${cmp(ev.w.pm.dir)} ${Math.round(ev.w.pm.wind)} mph</div><div class="s">${Math.round(ev.w.pm.temp)}°F · gusts ${Math.round(ev.w.pm.gust)} · ${ev.w.pm.precip>.02?ev.w.pm.precip.toFixed(2)+'" rain':'dry'}</div></div>
+   <div class="cell"><div class="k">Legal light (½ hr rule)</div><div class="v">${fmtH(ev.sr-.5)} – ${fmtH(ev.ss+.5)}</div><div class="s">Sunrise ${fmtH(ev.sr)} · sunset ${fmtH(ev.ss)}</div></div>
+   ${m?`<div class="cell"><div class="k">Moon</div><div class="v">${moonSvg(m.phase,18)} ${Math.round(m.frac*100)}%</div><div class="s">${esc(m.name)} · overhead ${fmtT(m.over)} · underfoot ${fmtT(m.under)}</div></div>`:''}</div>`;
+  if(S.spots.length){const rows=[...ev.spots].sort((a,b)=>b[per].odds-a[per].odds);
+   h+=`<h3>All stands, ranked for the ${per==='am'?'morning':'evening'} (higher is better)</h3><table class="stack"><thead><tr><th>Stand</th><th class="num">Morning</th><th class="num">Evening</th><th>Biggest reason</th></tr></thead><tbody>${rows.map(x=>{const r=x[per];const top=r.reasons[0];return `<tr><td><a href="#" data-sp="${x.sp.id}" style="color:var(--ink);font-weight:600">${esc(x.sp.name)}</a>${r.bad?'<div class="warn">Bad wind</div>':''}</td><td class="num"><span class="pill" style="background:${col(x.am.odds)}">${x.am.odds}</span></td><td class="num"><span class="pill" style="background:${col(x.pm.odds)}">${x.pm.odds}</span></td><td>${esc(top?top[1]:'')}</td></tr>`}).join('')}</tbody></table>`}
+  else h+=`<div class="empty" style="margin-top:16px"><b>Add your stands to get daily picks.</b> Easiest way: open the menu (the three lines at the top right) and tap <b>Import from onX</b>. Or add them by hand:<ol><li>Press <b>+ Add</b> at the top-left of the map, then <b>Stand or blind</b>.</li><li>Tap the map exactly where the stand is.</li><li>Pick what kind of spot it is (saddle, bench, food edge…) and press <b>Save</b>.</li><li>Do the same with <b>+ Add</b> → <b>Deer area</b> for bedding and food so wind can be judged.</li></ol></div>`;
+  h+=`<h3>Why deer movement is ${mvWord(ev[per].score).toLowerCase()} this ${per==='am'?'morning':'evening'} (${ev[per].score})</h3>${factorList(ev[per].factors)}</details>`}
+ else if(sn){h+=`<div class="heroes">${[['am','Best morning sit'],['pm','Best evening sit']].map(([pk,l])=>{const b=pk==='am'?sn.bestAm:sn.bestPm;return `<div class="hero"><div class="big" style="background:${col(b?b.odds:sn[pk])}">${b?b.odds:sn[pk]}</div><div class="lab">${l}</div><div class="nm">${esc(b?b.name:'—')}</div><div class="why">${pk==='am'?`${cmp(sn.wx.amD)} ${sn.wx.amW} mph, ${sn.wx.amT}°F`:`${cmp(sn.wx.pmD)} ${sn.wx.pmW} mph, ${sn.wx.pmT}°F`}</div></div>`}).join('')}</div>
+  <p class="note" style="margin-top:10px">Saved summary from ${esc(new Date(sn.saved).toLocaleDateString())}${sn.moon?` · ${esc(sn.moon.name)} ${Math.round(sn.moon.frac*100)}%`:''}.</p>
+  ${sn.ranked?.length?`<h3>Stands that day</h3><table><thead><tr><th>Stand</th><th class="num">Morning</th><th class="num">Evening</th></tr></thead><tbody>${sn.ranked.map(r=>`<tr><td>${esc(r.name)}</td><td class="num"><span class="pill" style="background:${col(r.am)}">${r.am}</span></td><td class="num"><span class="pill" style="background:${col(r.pm)}">${r.pm}</span></td></tr>`).join('')}</tbody></table>`:''}`}
+ else h+=`<div class="empty">No forecast for this day yet. Press the refresh button at the top.</div>`;
+ if(ev&&S.drives?.length){const pk=per,rk=[...S.drives].map(dv=>({dv,c:driveCheck(dv,ev.w[pk])})).sort((a,b)=>b.c.score-a.c.score);const top=rk[0];
+  h+=`<h3>Drives</h3><p>${top.c.score===3?`Best drive this ${pk==='am'?'morning':'evening'}: <b>${esc(top.dv.name)}</b>, because the wind is at the drivers' backs.`:`No drive has the wind at the drivers' backs this ${pk==='am'?'morning':'evening'}.${top.c.score===2?` <b>${esc(top.dv.name)}</b> is the best of them, with a crosswind.`:''}`}</p><ul class="facts">${rk.map(x=>x.dv).map(dv=>{const a=driveCheck(dv,ev.w.am),p=driveCheck(dv,ev.w.pm);return `<li><span class="pts" style="display:grid;gap:4px"><span class="pill" style="background:${vcol(a.v)}">AM</span><span class="pill" style="background:${vcol(p.v)}">PM</span></span><span><a href="#" data-dv="${dv.id}" style="color:var(--ink);font-weight:600">${esc(dv.name)}</a> — drivers walk ${cmp(driveDir(dv))}<small>Morning: ${esc(a.t)}</small><small>Evening: ${esc(p.t)}</small></span></li>`}).join('')}</ul>`}
+ if(sel<=t){const sits=S.sits[sel]||[];h+=`<h3>Hunt log</h3><div class="row"><select id="sitSel" style="flex:1">${S.spots.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><button class="btn" id="sitAdd" ${S.spots.length?'':'disabled'}>I hunted here</button></div>
+  <div class="log">${sits.map(id=>{const s=S.spots.find(x=>x.id===id);return `<div><span>Hunted ${esc(s?s.name:'(deleted stand)')}</span><button class="ib" data-unsit="${id}" aria-label="Remove">✕</button></div>`}).join('')}</div>`}
+ const mk=S.marks[sel]||[];h+=`<h3>Marks for this day</h3>${mk.length?`<div class="log">${mk.map(m=>`<div><span><b>${esc(MTYPES[m.mtype]?.n||'Note')}</b> ${esc(m.text)}</span><button class="ib" data-mk="${m.id}">Edit</button></div>`).join('')}</div>`:'<p class="note">Press <b>+ Add</b> → <b>Mark for this day</b> on the map to drop sightings, sign or notes.</p>'}
+ <label class="f" for="dayNote">Day notes</label><textarea id="dayNote" placeholder="What you saw, what the wind actually did…">${esc(S.notes[sel]||'')}</textarea>`;
+ P.innerHTML=h;
+ P.querySelectorAll('[data-sp]').forEach(a=>a.onclick=e=>{e.preventDefault();const sp=S.spots.find(x=>x.id===a.dataset.sp);map.setView([sp.lat,sp.lng],Math.max(map.getZoom(),17));editSpot(sp.id)});
+ P.querySelectorAll('[data-dv]').forEach(a=>a.onclick=e=>{e.preventDefault();const dv=S.drives.find(x=>x.id===a.dataset.dv);map.fitBounds(dv.pts,{padding:[40,40]});editDrive(dv.id)});
+ P.querySelectorAll('[data-mk]').forEach(b=>b.onclick=()=>editMark(b.dataset.mk));
+ P.querySelectorAll('[data-unsit]').forEach(b=>b.onclick=()=>{S.sits[sel]=(S.sits[sel]||[]).filter(x=>x!==b.dataset.unsit);save();refresh()});
+ const sa=$('#sitAdd');if(sa)sa.onclick=()=>{const id=$('#sitSel').value;const L0=S.sits[sel]=S.sits[sel]||[];if(!L0.includes(id))L0.push(id);save();refresh()};
+ const dn=$('#dayNote');let nt;dn.oninput=()=>{clearTimeout(nt);nt=setTimeout(()=>{S.notes[sel]=dn.value;save()},400)}}
+
+function refresh(){computeAll();if(!EV[sel]&&!S.days[sel]&&EV[today()])sel=today();
+ $('#pname').textContent=S.prop?.name||HOME.name;
+ $('#psub').textContent=S.prop?`${S.spots.length} stand${S.spots.length===1?'':'s'} · ${S.areas.length} deer area${S.areas.length===1?'':'s'}${WX?' · updated '+new Date(WX.fetched).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):''}`:'Best spot on the property, every day';
+ drawStrip();drawMap();drawPanel()}
+
+/* ---------- start ---------- */
+initMap();indexWx();refresh();
+if(justSeeded){map.fitBounds(S.prop.boundary,{padding:[20,20]});S.prop.zoom=map.getZoom();save();toast('Loaded your boundary and stands from the onX picture')}
+S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(justSeeded).then(refresh);
+let lastDay=today();setInterval(()=>{if(today()!==lastDay){lastDay=today();sel=today();loadWx(true).then(refresh)}},60e3);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.prop)loadWx(false).then(refresh)});
+}
+</script>
+<script>
+{const $=s=>document.querySelector(s);
+ const show=v=>{document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));if(v==='vMap'){setTimeout(()=>{window.dispatchEvent(new Event('resize'))},30)}window.scrollTo(0,0);try{localStorage.setItem('sp.tabB',v)}catch(e){}};
+ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>show(t.dataset.v));
+ $('#strip').addEventListener('click',e=>{if(e.target.closest('.dc'))setTimeout(()=>show('vToday'),0)});
+ const card=()=>{const a=document.querySelector('.ans .am'),w=document.querySelector('#windchip');const per=document.querySelector('#perSeg .on')?.dataset.p;const cards=document.querySelectorAll('.ans');const c=cards[per==='pm'?1:0];
+  $('#mapcard').innerHTML=c?`<div style="width:14px;height:14px;border-radius:50%;background:#ff5b00;flex:none"></div><div><b>${c.querySelector('.am').textContent}</b><span class="note">${c.querySelector('.al').textContent}</span></div>`:'';};
+ new MutationObserver(card).observe($('#panel'),{childList:true,subtree:false});$('#perSeg').addEventListener('click',()=>setTimeout(card,0));
+ document.addEventListener('click',e=>{if(e.target.closest('[data-sp],[data-dv]'))show('vMap')},true);
+ // tap a stand in map edit mode: stay on map
+}
+</script>
+</body>
+</html>
