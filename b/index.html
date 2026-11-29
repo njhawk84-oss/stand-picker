@@ -259,7 +259,7 @@ function applySeed(replace){if(replace){S.spots=[];S.areas=[];S.lines=[]}S.lines
  SEED.spots.forEach(x=>S.spots.push({id:uid(),deerFrom:null,terr:null,...x}));SEED.areas.forEach(x=>S.areas.push({id:uid(),...x}));SEED.lines.forEach(x=>S.lines.push({id:uid(),name:x.name,pts:x.pts.map(p=>[...p])}));S.seeded=true;save()}
 let S=LS.get('state',null)||{prop:{...HOME},spots:[],areas:[],lines:[],drives:[],marks:{},sits:{},notes:{},days:{}};
 if(!S.prop)S.prop={...HOME};
-['spots','areas','lines','drives'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});
+['spots','areas','lines','drives'].forEach(k=>S[k]=S[k]||[]);['marks','sits','notes','days','reports'].forEach(k=>S[k]=S[k]||{});
 const save=()=>LS.set('state',S);
 let justSeeded=false;if(!S.seeded&&!S.spots.length){applySeed(false);justSeeded=true}
 let moveId=null,WX=LS.get('wx',null),H={},sel=today(),per=new Date().getHours()>=11?'pm':'am',mode=null,draft=[],EV={};
@@ -353,10 +353,72 @@ function spotEval(sp,pk,ev){const v=ev.w[pk],ph=ev.ph,r=[];let s=50;const add=(p
   else add(14,`Perfect wind (${cmp(v.dir)}) — in your face from the deer side`)}
  else add(0,'Tip: set "Deer come from" on this stand so wind can be judged');
  for(const a of S.areas){if(a.atype!=='bedding'&&a.atype!=='sanctuary')continue;const dd2=dist(sp,a);if(dd2>500||dd2<1)continue;if(angDiff(scent,brg(sp,a))<35){add(-12,`Scent drifts into ${a.name||ATYPES[a.atype].n.toLowerCase()} — you'll educate bedded deer`);bad=true;break}}
- const recent=[1,2].some(k=>(S.sits[addDays(ev.ds,-k)]||[]).includes(sp.id));if(recent)add(-6,'Hunted in the last two days — let it rest');
+ const recent=[1,2].some(k=>(S.sits[addDays(ev.ds,-k)]||[]).includes(sp.id)||(S.reports[addDays(ev.ds,-k)]||[]).some(r=>r.stand===sp.id));if(recent)add(-6,'Hunted in the last two days — let it rest');
+ learnedAdj(sp,pk,v).forEach(([p,t])=>add(p,t));
  if(bad&&s>35){r.unshift([35-s,'Score capped: a bad wind ruins any stand']);s=35}
  s=clamp(s,1,99);
  return{score:Math.round(s),odds:Math.round(.6*s+.4*(ev[pk]?ev[pk].score:50)),reasons:r.sort((a,b)=>Math.abs(b[0])-Math.abs(a[0])),bad,scent}}
+
+/* ---------- learning from notes and logged sits ---------- */
+const NUMW={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,couple:2,'couple of':2,few:3,several:4,'bunch of':5,'lots of':6,'herd of':6};
+const STOPW=new Set(['stand','stands','tower','lower','upper','round','road','top','the','blind','shack','by','water','west','east','north','south','be','should','line','power','black','and','with','near']);
+function aliases(){const out=[],own={},core={};
+ S.spots.forEach(sp=>{const n=sp.name.toLowerCase().replace(/[’']/g,"'").trim(),c=n.replace(/\s+stand$/,'');core[c]=sp.id;const words=n.replace(/[^a-z0-9' ]/g,' ').split(/\s+/).filter(Boolean);
+  const set=new Set([n,n.replace(/'/g,''),c,c.replace(/'s\b/g,''),c.replace(/'/g,'')]);
+  for(let i=0;i<words.length-1;i++)set.add(words[i]+' '+words[i+1]);
+  words.forEach(w=>{const b=w.replace(/'s$/,'');if(b.length>=4&&!STOPW.has(b)){set.add(w);set.add(b)}});
+  set.forEach(a=>{a=a.trim();if(a.length<3||STOPW.has(a))return;out.push({id:sp.id,a});(own[a]=own[a]||new Set()).add(sp.id)})});
+ return out.filter(x=>own[x.a].size===1||core[x.a]===x.id).filter((x,i,arr)=>arr.findIndex(y=>y.a===x.a&&y.id===x.id)===i).sort((p,q)=>q.a.length-p.a.length)}
+const hasWord=(s,a)=>{const i=s.indexOf(a);if(i<0)return -1;const pre=s[i-1],post=s[i+a.length];return (!pre||!/[a-z0-9]/.test(pre))&&(!post||!/[a-z0-9]/.test(post))?i:-1};
+function parseNote(text){const out=[];if(!text||!text.trim())return out;const AL=aliases();let cur=null,per=null;
+ const CNT=/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?|few|several|bunch of|lots of|herd of)\s+(?:[a-z'-]+\s+){0,2}?(deer|does?|bucks?|fawns?|spikes?|button bucks?|\d+\s*-?\s*(?:pt|point|pointer)s?|(?:four|five|six|seven|eight|nine|ten)[\s-]*(?:pt|point|pointer)s?|pointers?|racks?)\b/g;
+ const parts=text.toLowerCase().replace(/[’]/g,"'").split(/[.!?\n;]+|\bthen\b|\blater\b|\bafter that\b/);
+ for(const s of parts){if(!s.trim())continue;
+  let np=null;if(/\b(morning|am|sunrise|daylight|first light|dawn)\b/.test(s))np='am';if(/\b(evening|pm|afternoon|sunset|dusk|last light|tonight)\b/.test(s))np='pm';
+  let st=null;for(const x of AL){if(hasWord(s,x.a)>=0){st=x.id;break}}
+  if(np)per=np;
+  if(st&&(!cur||cur.stand!==st||(np&&cur.per&&cur.per!==np))){cur={stand:st,per,deer:null,bucks:0};out.push(cur)}
+  else if(np&&cur&&cur.per&&cur.per!==np&&!st){cur={stand:null,per:np,deer:null,bucks:0};out.push(cur)}
+  if(cur&&!cur.per&&per)cur.per=per;
+  let deer=0,bucks=0,hit=false,m;CNT.lastIndex=0;
+  while((m=CNT.exec(s))){const q=m[1],n=/^\d+$/.test(q)?+q:(NUMW[q]||1),what=m[2];hit=true;deer+=n;if(/buck|spike|point|rack/.test(what))bucks+=n}
+  if(!bucks&&/\b(buck|bucks)\b|(\d+|four|five|six|seven|eight|nine|ten)[\s-]*(pt|point|pointer)\b/.test(s)){bucks=1;if(!hit){deer+=1;hit=true}}
+  if(/\b(shot|killed|tagged|harvested|got (a|my|him))\b/.test(s)&&/\b(buck|doe|deer|point|him|her)\b/.test(s)){hit=true;if(!deer)deer=1;if(/buck|point|him/.test(s)&&!bucks)bucks=1}
+  const zero=/\b(nothing|no deer|didn'?t see|did not see|saw none|skunked|blank|zero|dead)\b/.test(s);
+  if(hit||zero){if(!cur){cur={stand:null,per,deer:null,bucks:0};out.push(cur)}cur.deer=(cur.deer||0)+deer;cur.bucks=(cur.bucks||0)+bucks}}
+ return out.filter(r=>r.stand||r.deer!=null)}
+function syncNoteReports(ds){const manual=(S.reports[ds]||[]).filter(r=>r.src!=='note');
+ let parsed=parseNote(S.notes[ds]||'');const loggedOne=[...new Set([...(S.sits[ds]||[]),...manual.map(r=>r.stand)])];
+ parsed.forEach(r=>{if(!r.stand&&loggedOne.length===1)r.stand=loggedOne[0]});
+ parsed=parsed.filter(r=>!manual.some(m=>m.stand===r.stand&&(m.per===r.per||!r.per)));
+ S.reports[ds]=[...manual,...parsed.map(r=>({id:uid(),...r,src:'note'}))];if(!S.reports[ds].length)delete S.reports[ds]}
+const C8=['N','NE','E','SE','S','SW','W','NW'],cmp8=d=>C8[Math.round(((d%360)+360)%360/45)%8];
+let LEARN={n:0,G:1,stand:{}};
+function sitWind(ds,per){const sn=S.days[ds];if(!sn||!sn.wx)return null;return per==='pm'?sn.wx.pmD:sn.wx.amD}
+function learn(){const rows=[];for(const ds in S.reports)for(const r of S.reports[ds]){if(!r.stand||r.deer==null||!S.spots.some(x=>x.id===r.stand))continue;rows.push({...r,ds,v:r.deer+2*(r.bucks||0),w:sitWind(ds,r.per||'am')})}
+ const n=rows.length,G=n?rows.reduce((a,b)=>a+b.v,0)/n:1,st={};
+ rows.forEach(r=>{const o=st[r.stand]=st[r.stand]||{n:0,v:0,deer:0,bucks:0,byW:{},byP:{am:{n:0,v:0},pm:{n:0,v:0}}};o.n++;o.v+=r.v;o.deer+=r.deer;o.bucks+=r.bucks||0;
+  if(r.w!=null){const b=o.byW[cmp8(r.w)]=o.byW[cmp8(r.w)]||{n:0,v:0,deer:0};b.n++;b.v+=r.v;b.deer+=r.deer}if(r.per&&o.byP[r.per]){o.byP[r.per].n++;o.byP[r.per].v+=r.v}});
+ LEARN={n,G:Math.max(G,.5),stand:st}}
+function learnedAdj(sp,pk,w){const out=[];if(LEARN.n<3)return out;const o=LEARN.stand[sp.id];if(!o)return out;const G=LEARN.G;
+ const rate=(o.v+G*3)/(o.n+3),eff=clamp((rate/G-1)*14,-14,14);
+ if(Math.abs(eff)>=1)out.push([eff,`Your notes: ${o.deer} deer${o.bucks?` (${o.bucks} buck${o.bucks>1?'s':''})`:''} in ${o.n} sit${o.n>1?'s':''} here — ${eff>0?'more':'fewer'} than your other stands`]);
+ const p=o.byP[pk];if(p&&p.n){const pe=clamp(((p.v+rate*2)/(p.n+2)/rate-1)*8,-8,8);if(Math.abs(pe)>=1)out.push([pe,`Your notes: ${pe>0?'better':'slower'} in the ${pk==='am'?'morning':'evening'} here (${p.n} sit${p.n>1?'s':''})`])}
+ if(w&&w.wind>=2.5){const key=cmp8(w.dir),b=o.byW[key];if(b){const we=clamp(((b.v+rate*2)/(b.n+2)/rate-1)*10,-10,10);if(Math.abs(we)>=1)out.push([we,`Your notes: ${b.deer} deer in ${b.n} sit${b.n>1?'s':''} here on ${key} winds`])}}
+ return out}
+function editReport(id){const L0=S.reports[sel]=S.reports[sel]||[];const old=L0.find(x=>x.id===id);const isNew=!old;
+ const r=old?{...old}:{id:uid(),stand:S.spots[0]?.id,per:new Date().getHours()<12?'am':'pm',deer:0,bucks:0};
+ const btns=(g,vals,cur)=>`<div class="compass" data-g="${g}" style="grid-template-columns:repeat(${vals.length},1fr)">${vals.map(([l,v])=>`<button type="button" data-v="${v}" class="${String(cur)===String(v)?'on':''}">${l}</button>`).join('')}</div>`;
+ openSheet(`<h2>${isNew?'Log a sit':'Edit sit'}</h2>
+ <label class="f" for="rStand">Stand</label><select id="rStand">${S.spots.map(s=>`<option value="${s.id}" ${s.id===r.stand?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+ <label class="f">When</label>${btns('per',[['Morning','am'],['Evening','pm']],r.per)}
+ <label class="f">Deer seen (all deer, bucks included)</label>${btns('deer',[['0',0],['1',1],['2',2],['3',3],['4',4],['5+',5]],r.deer??0)}
+ <label class="f">Bucks seen</label>${btns('bucks',[['0',0],['1',1],['2',2],['3+',3]],r.bucks||0)}
+ <div class="row" style="margin-top:16px"><button class="btn" id="rSave">Save</button><button class="btn ghost" id="rCancel">Cancel</button><span style="flex:1"></span>${isNew?'':'<button class="btn danger" id="rDel">Delete</button>'}</div>`,()=>{
+  if(r.deer==null)r.deer=0;
+  document.querySelectorAll('#sheetIn [data-g]').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));r[g.dataset.g]=g.dataset.g==='per'?b.dataset.v:+b.dataset.v});
+  $('#rSave').onclick=()=>{r.stand=$('#rStand').value;r.src='manual';if(r.bucks>r.deer)r.deer=r.bucks;const i=L0.findIndex(x=>x.id===r.id);if(i>=0)L0[i]=r;else L0.push(r);save();closeSheet();refresh();toast('Sit saved. The app will learn from it.')};
+  $('#rCancel').onclick=closeSheet;if($('#rDel'))$('#rDel').onclick=()=>{S.reports[sel]=L0.filter(x=>x.id!==r.id);save();closeSheet();refresh()}})}
 
 /* ---------- history snapshots ---------- */
 function snapshot(ev){const pick=pk=>{const b=ev[pk].best;return b?{name:b.sp.name,odds:b[pk].odds}:null};
@@ -364,7 +426,7 @@ function snapshot(ev){const pick=pk=>{const b=ev[pk].best;return b?{name:b.sp.na
   wx:{amT:Math.round(ev.w.am.temp),amW:Math.round(ev.w.am.wind),amD:Math.round(ev.w.am.dir),pmT:Math.round(ev.w.pm.temp),pmW:Math.round(ev.w.pm.wind),pmD:Math.round(ev.w.pm.dir)},
   moon:ev.moon?{name:ev.moon.name,frac:ev.moon.frac,phase:ev.moon.phase}:null,
   ranked:ev.spots.map(x=>({name:x.sp.name,am:x.am.odds,pm:x.pm.odds})).sort((a,b)=>Math.max(b.am,b.pm)-Math.max(a.am,a.pm)).slice(0,8),saved:Date.now()}}
-function computeAll(){EV={};const t=today();if(!WX)return;
+function computeAll(){EV={};const t=today();learn();if(!WX)return;
  for(const ds of WX.d.time){const ev=dayEval(ds);if(!ev)continue;EV[ds]=ev;if(ds<=t)S.days[ds]=snapshot(ev)}
  const keys=Object.keys(S.days).sort();while(keys.length>400)delete S.days[keys.shift()];save()}
 
@@ -567,7 +629,7 @@ function openMenu(){openSheet(`<h2>Menu</h2><div style="display:grid;gap:8px">
  $('#m1').onclick=openSetup;$('#m6').onclick=onxHelp;$('#m8').onclick=()=>{let n=0;[...S.spots,...S.areas].forEach(o=>{const z=seedFor(o);if(z&&dist(z,o)>2){o.lat=z.lat;o.lng=z.lng;if(o.type){o.terr=null;fetchTerrain(o)}n++}});save();closeSheet();refresh();toast(n?`Put back ${n} pin${n===1?'':'s'}. Your names and settings are kept.`:'All pins are already in their starting spots')};$('#m7').onclick=()=>confirmBox('Replace your stands, areas and lines with the ones from the onX picture?',async()=>{applySeed(true);map.fitBounds(S.prop.boundary,{padding:[20,20]});S.spots.forEach(fetchTerrain);await loadWx(true);refresh();toast('Pins reset from the onX picture')});$('#m2').onclick=openHow;$('#m5').onclick=closeSheet;
  $('#m3').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stand-picker-backup-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup downloaded')};
  $('#m4').onclick=()=>$('#importFile').click()})}
-$('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;S.lines=S.lines||[];S.drives=S.drives||[];['marks','sits','notes','days'].forEach(k=>S[k]=S[k]||{});save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
+$('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.spots))throw 0;S=j;S.lines=S.lines||[];S.drives=S.drives||[];['marks','sits','notes','days','reports'].forEach(k=>S[k]=S[k]||{});save();closeSheet();if(S.prop)map.setView([S.prop.lat,S.prop.lng],S.prop.zoom||16);await loadWx(true);refresh();toast('Backup restored')}catch(x){toast('That file is not a Stand Picker backup')}e.target.value=''};
 function openHow(){openSheet(`<div class="howto"><h2>How it picks spots</h2>
  <p>Each morning the app pulls the hourly forecast for your property and scores every stand twice: the first 3 hours after daylight, and the last 3 hours before dark. Here's what goes into it, heaviest first:</p>
  <ol>
@@ -578,6 +640,7 @@ function openHow(){openSheet(`<div class="howto"><h2>How it picks spots</h2>
  <li><b>Hunting pressure.</b> Rifle opener and weekends in rifle season favour escape routes and thick cover.</li>
  <li><b>Moon.</b> Shown for those who like it, but weighted very lightly. Mississippi State tracked 48 GPS-collared bucks and found moon phase and position changed movement by only a few yards per hour; a Penn State study found no real effect either.</li>
  <li><b>Drives.</b> Each drive gets a wind check. Best: wind at the drivers' backs, with standers on the downwind end (Outdoor Life's approach), so deer can't smell the standers. Some old-timers instead push deer into the wind, because deer like to travel into it, but then deer may wind the standers. The app shows the day's verdict and lets you reverse a drive.</li>
+ <li><b>Your own results.</b> Sits you log, and the stands and deer counts in your day notes, are tracked for every stand. After 3 logged sits, stands that keep producing deer (bucks count double) move up, especially on the winds and times of day they produced. One good sit only nudges a pick; a pattern moves it.</li>
  <li><b>Rest.</b> Stands you've logged as hunted in the last two days lose points.</li></ol>
  <p><b>Odds</b> blends the spot score (60%) with the day's movement rating (40%). Forecasts past about 7 days are rough, so those days are marked lower confidence.</p>
  <p class="note">Sources: Penn State Deer-Forest Study (deer.psu.edu); Mississippi State Deer Lab lunar study; MeatEater / Wired to Hunt on wind, temperature and pressure; onX and American Hunter on thermals; American Hunter on saddles in rifle season. Weather: Open-Meteo. Maps: Esri, USGS.</p>
@@ -643,7 +706,8 @@ const mvWord=v=>v>=70?'Good':v>=55?'Fair':'Slow';
 function plainWhy(r){const out=[];const t=r.reasons.find(x=>x[0]>0&&/spot type/.test(x[1]));if(t){const m=t[1].match(/^(.+?): (top|strong|average|weak) spot type for (.+)$/);if(m)out.push(`${m[1].split(' /')[0].replace(/\s*\(.*\)/,'')} spots are ${m[2]==='top'?'the best':m[2]==='strong'?'good':m[2]} during ${m[3].replace('post-rut / rifle season','rifle season')}`)}
  const w=r.reasons.find(x=>x[0]>0&&/wind/i.test(x[1]));if(w)out.push(/Perfect/.test(w[1])?'the wind blows your scent away from the deer':'the wind carries your scent off to the side');
  const th=r.reasons.find(x=>x[0]>0&&/thermals|Lee side|South-facing|Pressured/.test(x[1]));if(th&&out.length<2)out.push(th[1].split(' — ')[1]||th[1]);
- const s=out.join(', and ');return s?s.charAt(0).toUpperCase()+s.slice(1)+'.':''}
+ const ln=r.reasons.find(x=>x[0]>=3&&/^Your notes: /.test(x[1]));if(ln){const t2=ln[1].replace(/^Your notes: /,'').replace(/ — more than your other stands$/,', more than your other stands');out.unshift(/^\d/.test(t2)?"you've logged "+t2:'your notes say it\'s '+t2)}
+ const s=out.slice(0,2).join(', and ');return s?s.charAt(0).toUpperCase()+s.slice(1)+'.':''}
 function niceDate(ds,short){const d=pd(ds);return d.toLocaleDateString([], short?{weekday:'short',month:'short',day:'numeric'}:{weekday:'long',month:'long',day:'numeric'})}
 function drawStrip(){const t=today();const set=new Set([...Object.keys(S.days),...Object.keys(EV)]);const days=[...set].filter(d=>d>=addDays(t,-60)).sort();
  if(!days.length){$('#strip').innerHTML='<span class="note">Set your property to start the forecast.</span>';return}
@@ -688,17 +752,26 @@ function drawPanel(){const P=$('#panel');const t=today();
  else h+=`<div class="empty">No forecast for this day yet. Press the refresh button at the top.</div>`;
  if(ev&&S.drives?.length){const pk=per,rk=[...S.drives].map(dv=>({dv,c:driveCheck(dv,ev.w[pk])})).sort((a,b)=>b.c.score-a.c.score);const top=rk[0];
   h+=`<h3>Drives</h3><p>${top.c.score===3?`Best drive this ${pk==='am'?'morning':'evening'}: <b>${esc(top.dv.name)}</b>, because the wind is at the drivers' backs.`:`No drive has the wind at the drivers' backs this ${pk==='am'?'morning':'evening'}.${top.c.score===2?` <b>${esc(top.dv.name)}</b> is the best of them, with a crosswind.`:''}`}</p><ul class="facts">${rk.map(x=>x.dv).map(dv=>{const a=driveCheck(dv,ev.w.am),p=driveCheck(dv,ev.w.pm);return `<li><span class="pts" style="display:grid;gap:4px"><span class="pill" style="background:${vcol(a.v)}">AM</span><span class="pill" style="background:${vcol(p.v)}">PM</span></span><span><a href="#" data-dv="${dv.id}" style="color:var(--ink);font-weight:600">${esc(dv.name)}</a> — drivers walk ${cmp(driveDir(dv))}<small>Morning: ${esc(a.t)}</small><small>Evening: ${esc(p.t)}</small></span></li>`}).join('')}</ul>`}
- if(sel<=t){const sits=S.sits[sel]||[];h+=`<h3>Hunt log</h3><div class="row"><select id="sitSel" style="flex:1">${S.spots.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><button class="btn" id="sitAdd" ${S.spots.length?'':'disabled'}>I hunted here</button></div>
-  <div class="log">${sits.map(id=>{const s=S.spots.find(x=>x.id===id);return `<div><span>Hunted ${esc(s?s.name:'(deleted stand)')}</span><button class="ib" data-unsit="${id}" aria-label="Remove">✕</button></div>`}).join('')}</div>`}
+ if(LEARN.n){const rows=Object.entries(LEARN.stand).map(([id,o])=>({nm:S.spots.find(x=>x.id===id)?.name,o})).filter(x=>x.nm).sort((x,y)=>y.o.v/y.o.n-x.o.v/x.o.n);
+  h+=`<details class="more"><summary>What your notes have taught it (${LEARN.n} sit${LEARN.n>1?'s':''})</summary>${LEARN.n<3?`<p class="note">It starts changing picks after 3 logged sits with deer counts. ${3-LEARN.n} to go.</p>`:'<p class="note">Stands that keep producing deer get a boost, and so do the winds they produced on. One lucky sit only nudges a pick; a pattern moves it.</p>'}<table><thead><tr><th>Stand</th><th class="num">Sits</th><th class="num">Deer per sit</th><th>Best wind so far</th></tr></thead><tbody>${rows.map(({nm,o})=>{const bw=Object.entries(o.byW).filter(e=>e[1].deer).sort((x,y)=>y[1].v/y[1].n-x[1].v/x[1].n)[0];return `<tr><td>${esc(nm)}</td><td class="num">${o.n}</td><td class="num">${(o.deer/o.n).toFixed(1)}</td><td>${bw?esc(bw[0]):'—'}</td></tr>`}).join('')}</tbody></table></details>`}
+ if(sel<=t){const reps=S.reports[sel]||[];const sits=(S.sits[sel]||[]).filter(id=>!reps.some(r=>r.stand===id));
+  const nm=id=>S.spots.find(x=>x.id===id)?.name||'Which stand?';
+  const rtxt=r=>`${r.per==='pm'?'Evening':r.per==='am'?'Morning':'Sit'} · ${r.deer==null?'deer seen: ?':`${r.deer} deer${r.bucks?`, ${r.bucks} buck${r.bucks>1?'s':''}`:''}`}`;
+  h+=`<h3>Hunt log</h3><p class="note" style="margin-top:-4px">Every sit you log teaches the app which stands produce deer, and on which winds.</p>
+  <div class="log">${reps.map(r=>`<div><span><b>${esc(nm(r.stand))}</b> · ${esc(rtxt(r))}${r.src==='note'?' <span class="note">(read from your notes)</span>':''}</span><button class="ib" data-rep="${r.id}">Edit</button></div>`).join('')}${sits.map(id=>`<div><span><b>${esc(nm(id))}</b> · deer seen: ?</span><button class="ib" data-unsit="${id}" aria-label="Remove">✕</button></div>`).join('')}</div>
+  <button class="btn" id="sitAdd" style="margin-top:8px" ${S.spots.length?'':'disabled'}>+ Log a sit</button>`}
  const mk=S.marks[sel]||[];h+=`<h3>Marks for this day</h3>${mk.length?`<div class="log">${mk.map(m=>`<div><span><b>${esc(MTYPES[m.mtype]?.n||'Note')}</b> ${esc(m.text)}</span><button class="ib" data-mk="${m.id}">Edit</button></div>`).join('')}</div>`:'<p class="note">Press <b>+ Add</b> → <b>Mark for this day</b> on the map to drop sightings, sign or notes.</p>'}
- <label class="f" for="dayNote">Day notes</label><textarea id="dayNote" placeholder="What you saw, what the wind actually did…">${esc(S.notes[sel]||'')}</textarea>`;
+ <label class="f" for="dayNote">Day notes</label><p class="note" style="margin:0 0 6px">Write it like you'd text a buddy: “Morning at Round Top, saw 3 does and a 6 point. Evening at Tim's Shack, nothing.” The app picks out the stand, the time and the deer.</p><textarea id="dayNote" placeholder="Where you sat, what you saw…">${esc(S.notes[sel]||'')}</textarea><div class="note" id="noteRead" style="margin-top:6px"></div>`;
  P.innerHTML=h;
  P.querySelectorAll('[data-sp]').forEach(a=>a.onclick=e=>{e.preventDefault();const sp=S.spots.find(x=>x.id===a.dataset.sp);map.setView([sp.lat,sp.lng],Math.max(map.getZoom(),17));editSpot(sp.id)});
  P.querySelectorAll('[data-dv]').forEach(a=>a.onclick=e=>{e.preventDefault();const dv=S.drives.find(x=>x.id===a.dataset.dv);map.fitBounds(dv.pts,{padding:[40,40]});editDrive(dv.id)});
  P.querySelectorAll('[data-mk]').forEach(b=>b.onclick=()=>editMark(b.dataset.mk));
  P.querySelectorAll('[data-unsit]').forEach(b=>b.onclick=()=>{S.sits[sel]=(S.sits[sel]||[]).filter(x=>x!==b.dataset.unsit);save();refresh()});
- const sa=$('#sitAdd');if(sa)sa.onclick=()=>{const id=$('#sitSel').value;const L0=S.sits[sel]=S.sits[sel]||[];if(!L0.includes(id))L0.push(id);save();refresh()};
- const dn=$('#dayNote');let nt;dn.oninput=()=>{clearTimeout(nt);nt=setTimeout(()=>{S.notes[sel]=dn.value;save()},400)}}
+ P.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>editReport(b.dataset.rep));
+ const sa=$('#sitAdd');if(sa)sa.onclick=()=>editReport(null);
+ const dn=$('#dayNote');let nt;const preview=()=>{const rs=parseNote(dn.value);$('#noteRead').textContent=rs.length?'The app reads: '+rs.map(r=>`${S.spots.find(x=>x.id===r.stand)?.name||'which stand?'}${r.per?` (${r.per==='pm'?'evening':'morning'})`:''}: ${r.deer==null?'deer seen ?':r.deer+' deer'}${r.bucks?`, ${r.bucks} buck${r.bucks>1?'s':''}`:''}`).join(' · '):(dn.value.trim()?'No stand or deer count found yet. Mention a stand name and what you saw.':'')};preview();
+ dn.oninput=()=>{clearTimeout(nt);nt=setTimeout(()=>{S.notes[sel]=dn.value;save();preview()},350)};
+ dn.onchange=()=>{S.notes[sel]=dn.value;syncNoteReports(sel);save();refresh();if((S.reports[sel]||[]).some(r=>r.src==='note'))toast('Got it. Your notes are now part of what the app learns from.')}}
 
 function refresh(){computeAll();if(!EV[sel]&&!S.days[sel]&&EV[today()])sel=today();
  $('#pname').textContent=S.prop?.name||HOME.name;
@@ -708,6 +781,7 @@ function refresh(){computeAll();if(!EV[sel]&&!S.days[sel]&&EV[today()])sel=today
 /* ---------- start ---------- */
 initMap();indexWx();refresh();
 if(justSeeded){map.fitBounds(S.prop.boundary,{padding:[20,20]});S.prop.zoom=map.getZoom();save();toast('Loaded your boundary and stands from the onX picture')}
+Object.keys(S.notes).forEach(ds=>{if(S.notes[ds]&&!(S.reports[ds]||[]).some(r=>r.src==='note'))syncNoteReports(ds)});save();
 S.spots.filter(s=>!s.terr).forEach(fetchTerrain);loadWx(justSeeded).then(refresh);
 let lastDay=today();setInterval(()=>{if(today()!==lastDay){lastDay=today();sel=today();loadWx(true).then(refresh)}},60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.prop)loadWx(false).then(refresh)});
